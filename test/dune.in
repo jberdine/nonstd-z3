@@ -1,0 +1,17 @@
+(library
+ (name z3_test_util)
+ (modules util)
+ (wrapped false)
+ (libraries z3 containers)
+ (flags
+  (:standard -w -8)))
+
+(executables
+ (names @TEST_NAMES@)
+ (modules @TEST_NAMES@)
+ (libraries z3 z3_test_util containers)
+ (flags
+  (:standard -w -8)))
+
+(cram
+ (deps @TEST_DEPS@))

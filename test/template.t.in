@@ -1,0 +1,7 @@
+Test @NAME@
+
+  $ ./test_@NAME@.exe
+  
+  === @NAME@ ===
+  
+  
