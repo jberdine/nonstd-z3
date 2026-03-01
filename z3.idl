@@ -1,0 +1,2925 @@
+quote(c,{|
+#include <assert.h>
+|});
+
+typedef boolean bool;
+typedef [string] const char * Z3_string;
+quote(c,{|typedef Z3_string Z3_string_opt;|});
+
+typedef [hidden, unique] Z3_string Z3_string_opt;
+quote(c,{|
+/* Encode a C pointer as an abstract OCaml block containing it */
+
+static value box(void* ptr)
+{
+  value val = caml_alloc_small(1, Abstract_tag);
+  *((void**) Data_abstract_val(val)) = ptr;
+  return val;
+}
+
+static void* unbox(value val)
+{
+  return *((void**) Data_abstract_val(val));
+}
+
+
+/* Encode a 2-aligned C pointer as a tagged OCaml integer */
+
+static bool low_bit_set(void* ptr)
+{
+  return ((uintptr_t) ptr & 1) != 0;
+}
+
+static value tag(void* ptr)
+{
+  assert (!low_bit_set(ptr));
+  return (value) ptr | 1;
+}
+
+static void* untag(value val)
+{
+  assert (low_bit_set((void*) val));
+  return (void*) (val & ~1);
+}
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_symbol), ml2c(ml2c_z3_symbol)] void* Z3_symbol;
+
+quote(c,{|
+/* Z3 represents a symbol as either a tagged int or a pointer to a string.
+   The low bit is set in the int case, and clear in the string case. So
+   tagged int symbols can be passed to OCaml directly, and string symbols
+   are boxed, yielding pointers with their low bit clear. */
+
+value c2ml_z3_symbol(Z3_symbol* s)
+{
+  if (low_bit_set(*s)) {
+    return (value) *s;
+  } else {
+    return box(*s);
+  }
+}
+
+void ml2c_z3_symbol(value v, Z3_symbol* s)
+{
+  if (low_bit_set((void*) v)) {
+    *s = (Z3_symbol) v;
+  } else {
+    *s = (Z3_symbol) unbox(v);
+  }
+}
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_context), ml2c(ml2c_z3_context)] void* Z3_context;
+
+quote(c,{|
+/* Z3_context pointers are encoded by tagging. Additionally, the c2ml
+   conversion functions for reference counted Z3 types rely on the implicit
+   assumption that the converted Z3 object (e.g. Z3_ast) belongs to the
+   Z3_context that was most recently passed from OCaml to C, stored in
+   last_ctx. This happens to be true due to the order of arguments of the
+   functions exposed by the Z3 C API. */
+
+static Z3_context last_ctx;
+
+value c2ml_z3_context(Z3_context* c)
+{
+  return tag(*c);
+}
+
+void ml2c_z3_context(value v, Z3_context* c)
+{
+  last_ctx = *c = (Z3_context) untag(v);
+}
+|});
+
+quote(c,{|
+/* Z3 reference counted types are wrapped in custom blocks which hold
+   pointers to the wrapped value and the context to which it belongs, which
+   is needed to call dec_ref in the finalizer. This function gives access to
+   the stored context, and assumes the context is the first field of all
+   such wrappers. */
+
+value get_context_z3_rc_val (value v)
+{
+  return c2ml_z3_context((Z3_context*) Data_custom_val(v));
+}
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_ast), ml2c(ml2c_z3_ast)] void* Z3_ast;
+
+quote(c,{|
+/* Z3_ast, a reference counted type that supports comparison and hashing */
+
+typedef struct _Z3_ast_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_ast ast;
+} Z3_ast_context;
+
+static void finalize_z3_ast (value v)
+{
+  Z3_ast_context* ac = Data_custom_val(v);
+  Z3_dec_ref(ac->ctx, ac->ast);
+}
+
+static int compare_z3_ast (value v1, value v2)
+{
+  Z3_ast_context* ac1 = Data_custom_val(v1);
+  Z3_ast_context* ac2 = Data_custom_val(v2);
+  unsigned int id1 = Z3_get_ast_id(ac1->ctx, ac1->ast);
+  unsigned int id2 = Z3_get_ast_id(ac2->ctx, ac2->ast);
+  return (int) ((unsigned long) id1 - (unsigned long) id2);
+}
+
+static intnat hash_z3_ast (value v)
+{
+  Z3_ast_context* ac = Data_custom_val(v);
+  return Z3_get_ast_hash(ac->ctx, ac->ast);
+}
+
+static struct custom_operations custom_ops_z3_ast = {
+  NULL,
+  finalize_z3_ast,
+  compare_z3_ast,
+  hash_z3_ast,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_ast (Z3_ast* a)
+{
+  mlsize_t used = 8; /* scaling constant to adjust GC pacing */
+  value v =
+    caml_alloc_custom_mem(&custom_ops_z3_ast, sizeof(Z3_ast_context), used);
+  Z3_ast_context* ac = Data_custom_val(v);
+  ac->ctx = last_ctx;
+  ac->ast = *a;
+  Z3_inc_ref(ac->ctx, ac->ast);
+  return v;
+}
+
+void ml2c_z3_ast (value v, Z3_ast* a)
+{
+  *a = ((Z3_ast_context*) Data_custom_val(v))->ast;
+}
+|});
+
+quote(mlmli,{|
+external ast_get_context : ast -> context = "get_context_z3_rc_val"
+(** [ast_get_context a] is the [Z3.context] in which [a] was created. *)
+|});
+
+quote(c,{|
+/* Z3_sort, a subtype of Z3_ast, encoded as a private alias of ast */
+
+void ml2c_z3_sort (value v, Z3_sort * c) { ml2c_z3_ast(v, (Z3_ast*) c); }
+value c2ml_z3_sort (Z3_sort * c) { return c2ml_z3_ast((Z3_ast*) c); }
+|});
+
+
+typedef [mltype("private ast"), c2ml(c2ml_z3_sort), ml2c(ml2c_z3_sort)]
+  Z3_ast Z3_sort;
+
+quote(c,{|
+/* Z3_func_decl, a subtype of Z3_ast, encoded as a private alias of ast */
+
+void ml2c_z3_func_decl (value v, Z3_func_decl * c) { ml2c_z3_ast(v, (Z3_ast*) c); }
+value c2ml_z3_func_decl (Z3_func_decl * c) { return c2ml_z3_ast((Z3_ast*) c); }
+|});
+
+
+typedef [mltype("private ast"), c2ml(c2ml_z3_func_decl), ml2c(ml2c_z3_func_decl)]
+  Z3_ast Z3_func_decl;
+
+quote(c,{|
+/* Z3_app, a subtype of Z3_ast, encoded as a private alias of ast */
+
+void ml2c_z3_app (value v, Z3_app * c) { ml2c_z3_ast(v, (Z3_ast*) c); }
+value c2ml_z3_app (Z3_app * c) { return c2ml_z3_ast((Z3_ast*) c); }
+|});
+
+
+typedef [mltype("private ast"), c2ml(c2ml_z3_app), ml2c(ml2c_z3_app)]
+  Z3_ast Z3_app;
+
+quote(c,{|
+/* Z3_pattern, a subtype of Z3_ast, encoded as a private alias of ast */
+
+void ml2c_z3_pattern (value v, Z3_pattern * c) { ml2c_z3_ast(v, (Z3_ast*) c); }
+value c2ml_z3_pattern (Z3_pattern * c) { return c2ml_z3_ast((Z3_ast*) c); }
+|});
+
+
+typedef [mltype("private ast"), c2ml(c2ml_z3_pattern), ml2c(ml2c_z3_pattern)]
+  Z3_ast Z3_pattern;
+
+
+typedef [abstract, c2ml(c2ml_z3_model), ml2c(ml2c_z3_model)] void* Z3_model;
+
+quote(c,{|
+/* Z3_model, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_model_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_model dat;
+} Z3_model_context;
+
+static void finalize_z3_model (value v)
+{
+  Z3_model_context* ac = Data_custom_val(v);
+  Z3_model_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_model = {
+  NULL,
+  finalize_z3_model,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_model (Z3_model * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_model, sizeof(Z3_model_context), 64);
+  Z3_model_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_model_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_model (value v, Z3_model * a)
+{
+  *a = ((Z3_model_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external model_get_context : model -> context = "get_context_z3_rc_val"
+(** [model_get_context m] is the [Z3.context] in which [m] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_params), ml2c(ml2c_z3_params)] void* Z3_params;
+
+quote(c,{|
+/* Z3_params, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_params_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_params dat;
+} Z3_params_context;
+
+static void finalize_z3_params (value v)
+{
+  Z3_params_context* ac = Data_custom_val(v);
+  Z3_params_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_params = {
+  NULL,
+  finalize_z3_params,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_params (Z3_params * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_params, sizeof(Z3_params_context), 64);
+  Z3_params_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_params_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_params (value v, Z3_params * a)
+{
+  *a = ((Z3_params_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external params_get_context : params -> context = "get_context_z3_rc_val"
+(** [params_get_context p] is the [Z3.context] in which [p] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_param_descrs), ml2c(ml2c_z3_param_descrs)] void* Z3_param_descrs;
+
+quote(c,{|
+/* Z3_param_descrs, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_param_descrs_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_param_descrs dat;
+} Z3_param_descrs_context;
+
+static void finalize_z3_param_descrs (value v)
+{
+  Z3_param_descrs_context* ac = Data_custom_val(v);
+  Z3_param_descrs_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_param_descrs = {
+  NULL,
+  finalize_z3_param_descrs,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_param_descrs (Z3_param_descrs * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_param_descrs, sizeof(Z3_param_descrs_context), 64);
+  Z3_param_descrs_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_param_descrs_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_param_descrs (value v, Z3_param_descrs * a)
+{
+  *a = ((Z3_param_descrs_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external param_descrs_get_context : param_descrs -> context = "get_context_z3_rc_val"
+(** [param_descrs_get_context p] is the [Z3.context] in which [p] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_parser_context), ml2c(ml2c_z3_parser_context)] void* Z3_parser_context;
+
+quote(c,{|
+/* Z3_parser_context, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_parser_context_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_parser_context dat;
+} Z3_parser_context_context;
+
+static void finalize_z3_parser_context (value v)
+{
+  Z3_parser_context_context* ac = Data_custom_val(v);
+  Z3_parser_context_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_parser_context = {
+  NULL,
+  finalize_z3_parser_context,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_parser_context (Z3_parser_context * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_parser_context, sizeof(Z3_parser_context_context), 64);
+  Z3_parser_context_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_parser_context_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_parser_context (value v, Z3_parser_context * a)
+{
+  *a = ((Z3_parser_context_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external parser_context_get_context : parser_context -> context = "get_context_z3_rc_val"
+(** [parser_context_get_context p] is the [Z3.context] in which [p] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_goal), ml2c(ml2c_z3_goal)] void* Z3_goal;
+
+quote(c,{|
+/* Z3_goal, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_goal_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_goal dat;
+} Z3_goal_context;
+
+static void finalize_z3_goal (value v)
+{
+  Z3_goal_context* ac = Data_custom_val(v);
+  Z3_goal_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_goal = {
+  NULL,
+  finalize_z3_goal,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_goal (Z3_goal * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_goal, sizeof(Z3_goal_context), 64);
+  Z3_goal_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_goal_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_goal (value v, Z3_goal * a)
+{
+  *a = ((Z3_goal_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external goal_get_context : goal -> context = "get_context_z3_rc_val"
+(** [goal_get_context g] is the [Z3.context] in which [g] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_tactic), ml2c(ml2c_z3_tactic)] void* Z3_tactic;
+
+quote(c,{|
+/* Z3_tactic, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_tactic_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_tactic dat;
+} Z3_tactic_context;
+
+static void finalize_z3_tactic (value v)
+{
+  Z3_tactic_context* ac = Data_custom_val(v);
+  Z3_tactic_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_tactic = {
+  NULL,
+  finalize_z3_tactic,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_tactic (Z3_tactic * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_tactic, sizeof(Z3_tactic_context), 64);
+  Z3_tactic_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_tactic_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_tactic (value v, Z3_tactic * a)
+{
+  *a = ((Z3_tactic_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external tactic_get_context : tactic -> context = "get_context_z3_rc_val"
+(** [tactic_get_context t] is the [Z3.context] in which [t] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_simplifier), ml2c(ml2c_z3_simplifier)] void* Z3_simplifier;
+
+quote(c,{|
+/* Z3_simplifier, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_simplifier_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_simplifier dat;
+} Z3_simplifier_context;
+
+static void finalize_z3_simplifier (value v)
+{
+  Z3_simplifier_context* ac = Data_custom_val(v);
+  Z3_simplifier_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_simplifier = {
+  NULL,
+  finalize_z3_simplifier,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_simplifier (Z3_simplifier * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_simplifier, sizeof(Z3_simplifier_context), 64);
+  Z3_simplifier_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_simplifier_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_simplifier (value v, Z3_simplifier * a)
+{
+  *a = ((Z3_simplifier_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external simplifier_get_context : simplifier -> context = "get_context_z3_rc_val"
+(** [simplifier_get_context s] is the [Z3.context] in which [s] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_probe), ml2c(ml2c_z3_probe)] void* Z3_probe;
+
+quote(c,{|
+/* Z3_probe, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_probe_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_probe dat;
+} Z3_probe_context;
+
+static void finalize_z3_probe (value v)
+{
+  Z3_probe_context* ac = Data_custom_val(v);
+  Z3_probe_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_probe = {
+  NULL,
+  finalize_z3_probe,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_probe (Z3_probe * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_probe, sizeof(Z3_probe_context), 64);
+  Z3_probe_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_probe_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_probe (value v, Z3_probe * a)
+{
+  *a = ((Z3_probe_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external probe_get_context : probe -> context = "get_context_z3_rc_val"
+(** [probe_get_context p] is the [Z3.context] in which [p] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_stats), ml2c(ml2c_z3_stats)] void* Z3_stats;
+
+quote(c,{|
+/* Z3_stats, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_stats_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_stats dat;
+} Z3_stats_context;
+
+static void finalize_z3_stats (value v)
+{
+  Z3_stats_context* ac = Data_custom_val(v);
+  Z3_stats_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_stats = {
+  NULL,
+  finalize_z3_stats,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_stats (Z3_stats * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_stats, sizeof(Z3_stats_context), 32);
+  Z3_stats_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_stats_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_stats (value v, Z3_stats * a)
+{
+  *a = ((Z3_stats_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external stats_get_context : stats -> context = "get_context_z3_rc_val"
+(** [stats_get_context s] is the [Z3.context] in which [s] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_solver), ml2c(ml2c_z3_solver)] void* Z3_solver;
+
+quote(c,{|
+/* Z3_solver, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_solver_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_solver dat;
+} Z3_solver_context;
+
+static void finalize_z3_solver (value v)
+{
+  Z3_solver_context* ac = Data_custom_val(v);
+  Z3_solver_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_solver = {
+  NULL,
+  finalize_z3_solver,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_solver (Z3_solver * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_solver, sizeof(Z3_solver_context), 20000);
+  Z3_solver_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_solver_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_solver (value v, Z3_solver * a)
+{
+  *a = ((Z3_solver_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external solver_get_context : solver -> context = "get_context_z3_rc_val"
+(** [solver_get_context s] is the [Z3.context] in which [s] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_ast_vector), ml2c(ml2c_z3_ast_vector)] void* Z3_ast_vector;
+
+quote(c,{|
+/* Z3_ast_vector, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_ast_vector_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_ast_vector dat;
+} Z3_ast_vector_context;
+
+static void finalize_z3_ast_vector (value v)
+{
+  Z3_ast_vector_context* ac = Data_custom_val(v);
+  Z3_ast_vector_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_ast_vector = {
+  NULL,
+  finalize_z3_ast_vector,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_ast_vector (Z3_ast_vector * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_ast_vector, sizeof(Z3_ast_vector_context), 32);
+  Z3_ast_vector_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_ast_vector_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_ast_vector (value v, Z3_ast_vector * a)
+{
+  *a = ((Z3_ast_vector_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external ast_vector_get_context : ast_vector -> context = "get_context_z3_rc_val"
+(** [ast_vector_get_context a] is the [Z3.context] in which [a] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_ast_map), ml2c(ml2c_z3_ast_map)] void* Z3_ast_map;
+
+quote(c,{|
+/* Z3_ast_map, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_ast_map_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_ast_map dat;
+} Z3_ast_map_context;
+
+static void finalize_z3_ast_map (value v)
+{
+  Z3_ast_map_context* ac = Data_custom_val(v);
+  Z3_ast_map_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_ast_map = {
+  NULL,
+  finalize_z3_ast_map,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_ast_map (Z3_ast_map * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_ast_map, sizeof(Z3_ast_map_context), 32);
+  Z3_ast_map_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_ast_map_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_ast_map (value v, Z3_ast_map * a)
+{
+  *a = ((Z3_ast_map_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external ast_map_get_context : ast_map -> context = "get_context_z3_rc_val"
+(** [ast_map_get_context a] is the [Z3.context] in which [a] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_apply_result), ml2c(ml2c_z3_apply_result)] void* Z3_apply_result;
+
+quote(c,{|
+/* Z3_apply_result, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_apply_result_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_apply_result dat;
+} Z3_apply_result_context;
+
+static void finalize_z3_apply_result (value v)
+{
+  Z3_apply_result_context* ac = Data_custom_val(v);
+  Z3_apply_result_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_apply_result = {
+  NULL,
+  finalize_z3_apply_result,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_apply_result (Z3_apply_result * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_apply_result, sizeof(Z3_apply_result_context), 32);
+  Z3_apply_result_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_apply_result_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_apply_result (value v, Z3_apply_result * a)
+{
+  *a = ((Z3_apply_result_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external apply_result_get_context : apply_result -> context = "get_context_z3_rc_val"
+(** [apply_result_get_context a] is the [Z3.context] in which [a] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_func_interp), ml2c(ml2c_z3_func_interp)] void* Z3_func_interp;
+
+quote(c,{|
+/* Z3_func_interp, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_func_interp_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_func_interp dat;
+} Z3_func_interp_context;
+
+static void finalize_z3_func_interp (value v)
+{
+  Z3_func_interp_context* ac = Data_custom_val(v);
+  Z3_func_interp_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_func_interp = {
+  NULL,
+  finalize_z3_func_interp,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_func_interp (Z3_func_interp * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_func_interp, sizeof(Z3_func_interp_context), 32);
+  Z3_func_interp_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_func_interp_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_func_interp (value v, Z3_func_interp * a)
+{
+  *a = ((Z3_func_interp_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external func_interp_get_context : func_interp -> context = "get_context_z3_rc_val"
+(** [func_interp_get_context f] is the [Z3.context] in which [f] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_func_entry), ml2c(ml2c_z3_func_entry)] void* Z3_func_entry;
+
+quote(c,{|
+/* Z3_func_entry, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_func_entry_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_func_entry dat;
+} Z3_func_entry_context;
+
+static void finalize_z3_func_entry (value v)
+{
+  Z3_func_entry_context* ac = Data_custom_val(v);
+  Z3_func_entry_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_func_entry = {
+  NULL,
+  finalize_z3_func_entry,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_func_entry (Z3_func_entry * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_func_entry, sizeof(Z3_func_entry_context), 32);
+  Z3_func_entry_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_func_entry_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_func_entry (value v, Z3_func_entry * a)
+{
+  *a = ((Z3_func_entry_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external func_entry_get_context : func_entry -> context = "get_context_z3_rc_val"
+(** [func_entry_get_context f] is the [Z3.context] in which [f] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_fixedpoint), ml2c(ml2c_z3_fixedpoint)] void* Z3_fixedpoint;
+
+quote(c,{|
+/* Z3_fixedpoint, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_fixedpoint_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_fixedpoint dat;
+} Z3_fixedpoint_context;
+
+static void finalize_z3_fixedpoint (value v)
+{
+  Z3_fixedpoint_context* ac = Data_custom_val(v);
+  Z3_fixedpoint_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_fixedpoint = {
+  NULL,
+  finalize_z3_fixedpoint,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_fixedpoint (Z3_fixedpoint * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_fixedpoint, sizeof(Z3_fixedpoint_context), 20000);
+  Z3_fixedpoint_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_fixedpoint_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_fixedpoint (value v, Z3_fixedpoint * a)
+{
+  *a = ((Z3_fixedpoint_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external fixedpoint_get_context : fixedpoint -> context = "get_context_z3_rc_val"
+(** [fixedpoint_get_context f] is the [Z3.context] in which [f] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_optimize), ml2c(ml2c_z3_optimize)] void* Z3_optimize;
+
+quote(c,{|
+/* Z3_optimize, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_optimize_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_optimize dat;
+} Z3_optimize_context;
+
+static void finalize_z3_optimize (value v)
+{
+  Z3_optimize_context* ac = Data_custom_val(v);
+  Z3_optimize_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_optimize = {
+  NULL,
+  finalize_z3_optimize,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_optimize (Z3_optimize * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_optimize, sizeof(Z3_optimize_context), 20000);
+  Z3_optimize_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_optimize_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_optimize (value v, Z3_optimize * a)
+{
+  *a = ((Z3_optimize_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external optimize_get_context : optimize -> context = "get_context_z3_rc_val"
+(** [optimize_get_context o] is the [Z3.context] in which [o] was created. *)
+|});
+
+quote(c,{|
+/* Z3_rcf_num is a ref counted type internally, but the exposed functions
+   inc_ref every returned Z3_rcf_num value and the dec_ref operation is
+   called Z3_rcf_del. */
+
+static void Z3_rcf_num_inc_ref(Z3_context c, Z3_rcf_num n)
+{
+  return;
+}
+
+static void Z3_rcf_num_dec_ref(Z3_context c, Z3_rcf_num n)
+{
+  Z3_rcf_del(c, n);
+}
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_rcf_num), ml2c(ml2c_z3_rcf_num)] void* Z3_rcf_num;
+
+quote(c,{|
+/* Z3_rcf_num, a reference counted type without comparison and hashing */
+
+typedef struct _Z3_rcf_num_context {
+  Z3_context ctx; /* must be first for get_context_z3_rc_val */
+  Z3_rcf_num dat;
+} Z3_rcf_num_context;
+
+static void finalize_z3_rcf_num (value v)
+{
+  Z3_rcf_num_context* ac = Data_custom_val(v);
+  Z3_rcf_num_dec_ref(ac->ctx, ac->dat);
+}
+
+static struct custom_operations custom_ops_z3_rcf_num = {
+  NULL,
+  finalize_z3_rcf_num,
+  custom_compare_default,
+  custom_hash_default,
+  custom_serialize_default,
+  custom_deserialize_default,
+  custom_compare_ext_default,
+  custom_fixed_length_default
+};
+
+value c2ml_z3_rcf_num (Z3_rcf_num * a)
+{
+  value v =
+    caml_alloc_custom_mem(
+      &custom_ops_z3_rcf_num, sizeof(Z3_rcf_num_context), 8);
+  Z3_rcf_num_context* ac = Data_custom_val(v);
+  ac->dat = *a;
+  ac->ctx = last_ctx;
+  Z3_rcf_num_inc_ref(ac->ctx, ac->dat);
+  return v;
+}
+
+void ml2c_z3_rcf_num (value v, Z3_rcf_num * a)
+{
+  *a = ((Z3_rcf_num_context*) Data_custom_val(v))->dat;
+}
+|});
+
+quote(mlmli,{|
+external rcf_num_get_context : rcf_num -> context = "get_context_z3_rc_val"
+(** [rcf_num_get_context r] is the [Z3.context] in which [r] was created. *)
+|});
+
+
+typedef [abstract, c2ml(c2ml_z3_solver_callback), ml2c(ml2c_z3_solver_callback)] void* Z3_solver_callback;
+
+quote(c,{|
+/* Z3_solver_callback pointers are tagged */
+
+value c2ml_z3_solver_callback(Z3_solver_callback* s)
+{
+  return tag(*s);
+}
+
+void ml2c_z3_solver_callback(value v, Z3_solver_callback* s)
+{
+  *s = (Z3_solver_callback) untag(v);
+}
+|});
+
+quote(c,{|typedef Z3_symbol Z3_symbol_opt;|});
+
+typedef [hidden, unique] Z3_symbol Z3_symbol_opt;
+quote(c,{|typedef Z3_ast Z3_ast_opt;|});
+
+typedef [hidden, unique] Z3_ast Z3_ast_opt;
+quote(c,{|typedef Z3_model Z3_model_opt;|});
+
+typedef [hidden, unique] Z3_model Z3_model_opt;
+quote(c,{|typedef Z3_sort Z3_sort_opt;|});
+
+typedef [hidden, unique] Z3_sort Z3_sort_opt;
+quote(c,{|typedef Z3_func_interp Z3_func_interp_opt;|});
+
+typedef [hidden, unique] Z3_func_interp Z3_func_interp_opt;
+quote(c,{|typedef Z3_rcf_num Z3_rcf_num_opt;|});
+
+typedef [hidden, unique] Z3_rcf_num Z3_rcf_num_opt;
+
+typedef [abstract, hidden] void* Z3_config;
+typedef [abstract, hidden] void* Z3_constructor;
+typedef [abstract, hidden] void* Z3_constructor_list;
+
+typedef enum lbool 
+{
+Z3_L_FALSE = -1,
+Z3_L_UNDEF,
+Z3_L_TRUE
+} Z3_lbool;
+
+typedef enum symbol_kind 
+{
+Z3_INT_SYMBOL,
+Z3_STRING_SYMBOL
+} Z3_symbol_kind;
+
+typedef enum parameter_kind 
+{
+Z3_PARAMETER_INT,
+Z3_PARAMETER_DOUBLE,
+Z3_PARAMETER_RATIONAL,
+Z3_PARAMETER_SYMBOL,
+Z3_PARAMETER_SORT,
+Z3_PARAMETER_AST,
+Z3_PARAMETER_FUNC_DECL,
+Z3_PARAMETER_INTERNAL,
+Z3_PARAMETER_ZSTRING
+} Z3_parameter_kind;
+
+typedef enum sort_kind 
+{
+Z3_UNINTERPRETED_SORT,
+Z3_BOOL_SORT,
+Z3_INT_SORT,
+Z3_REAL_SORT,
+Z3_BV_SORT,
+Z3_ARRAY_SORT,
+Z3_DATATYPE_SORT,
+Z3_RELATION_SORT,
+Z3_FINITE_DOMAIN_SORT,
+Z3_FLOATING_POINT_SORT,
+Z3_ROUNDING_MODE_SORT,
+Z3_SEQ_SORT,
+Z3_RE_SORT,
+Z3_CHAR_SORT,
+Z3_TYPE_VAR,
+Z3_UNKNOWN_SORT = 1000
+} Z3_sort_kind;
+
+typedef enum ast_kind 
+{
+Z3_NUMERAL_AST,
+Z3_APP_AST,
+Z3_VAR_AST,
+Z3_QUANTIFIER_AST,
+Z3_SORT_AST,
+Z3_FUNC_DECL_AST,
+Z3_UNKNOWN_AST = 1000
+} Z3_ast_kind;
+
+typedef enum decl_kind  {
+// Basic
+Z3_OP_TRUE = 0x100,
+Z3_OP_FALSE,
+Z3_OP_EQ,
+Z3_OP_DISTINCT,
+Z3_OP_ITE,
+Z3_OP_AND,
+Z3_OP_OR,
+Z3_OP_IFF,
+Z3_OP_XOR,
+Z3_OP_NOT,
+Z3_OP_IMPLIES,
+Z3_OP_OEQ,
+
+// Arithmetic
+Z3_OP_ANUM = 0x200,
+Z3_OP_AGNUM,
+Z3_OP_LE,
+Z3_OP_GE,
+Z3_OP_LT,
+Z3_OP_GT,
+Z3_OP_ADD,
+Z3_OP_SUB,
+Z3_OP_UMINUS,
+Z3_OP_MUL,
+Z3_OP_DIV,
+Z3_OP_IDIV,
+Z3_OP_REM,
+Z3_OP_MOD,
+Z3_OP_TO_REAL,
+Z3_OP_TO_INT,
+Z3_OP_IS_INT,
+Z3_OP_POWER,
+Z3_OP_ABS,
+
+// Arrays & Sets
+Z3_OP_STORE = 0x300,
+Z3_OP_SELECT,
+Z3_OP_CONST_ARRAY,
+Z3_OP_ARRAY_MAP,
+Z3_OP_ARRAY_DEFAULT,
+Z3_OP_SET_UNION,
+Z3_OP_SET_INTERSECT,
+Z3_OP_SET_DIFFERENCE,
+Z3_OP_SET_COMPLEMENT,
+Z3_OP_SET_SUBSET,
+Z3_OP_AS_ARRAY,
+Z3_OP_ARRAY_EXT,
+
+// Bit-vectors
+Z3_OP_BNUM = 0x400,
+Z3_OP_BIT1,
+Z3_OP_BIT0,
+Z3_OP_BNEG,
+Z3_OP_BADD,
+Z3_OP_BSUB,
+Z3_OP_BMUL,
+
+Z3_OP_BSDIV,
+Z3_OP_BUDIV,
+Z3_OP_BSREM,
+Z3_OP_BUREM,
+Z3_OP_BSMOD,
+
+// special functions to record the division by 0 cases
+// these are internal functions
+Z3_OP_BSDIV0,
+Z3_OP_BUDIV0,
+Z3_OP_BSREM0,
+Z3_OP_BUREM0,
+Z3_OP_BSMOD0,
+
+Z3_OP_ULEQ,
+Z3_OP_SLEQ,
+Z3_OP_UGEQ,
+Z3_OP_SGEQ,
+Z3_OP_ULT,
+Z3_OP_SLT,
+Z3_OP_UGT,
+Z3_OP_SGT,
+
+Z3_OP_BAND,
+Z3_OP_BOR,
+Z3_OP_BNOT,
+Z3_OP_BXOR,
+Z3_OP_BNAND,
+Z3_OP_BNOR,
+Z3_OP_BXNOR,
+
+Z3_OP_CONCAT,
+Z3_OP_SIGN_EXT,
+Z3_OP_ZERO_EXT,
+Z3_OP_EXTRACT,
+Z3_OP_REPEAT,
+
+Z3_OP_BREDOR,
+Z3_OP_BREDAND,
+Z3_OP_BCOMP,
+
+Z3_OP_BSHL,
+Z3_OP_BLSHR,
+Z3_OP_BASHR,
+Z3_OP_ROTATE_LEFT,
+Z3_OP_ROTATE_RIGHT,
+Z3_OP_EXT_ROTATE_LEFT,
+Z3_OP_EXT_ROTATE_RIGHT,
+
+Z3_OP_BIT2BOOL,
+Z3_OP_INT2BV,
+Z3_OP_BV2INT,
+Z3_OP_SBV2INT,
+Z3_OP_CARRY,
+Z3_OP_XOR3,
+
+Z3_OP_BSMUL_NO_OVFL,
+Z3_OP_BUMUL_NO_OVFL,
+Z3_OP_BSMUL_NO_UDFL,
+Z3_OP_BSDIV_I,
+Z3_OP_BUDIV_I,
+Z3_OP_BSREM_I,
+Z3_OP_BUREM_I,
+Z3_OP_BSMOD_I,
+
+// Proofs
+Z3_OP_PR_UNDEF = 0x500,
+Z3_OP_PR_TRUE,
+Z3_OP_PR_ASSERTED,
+Z3_OP_PR_GOAL,
+Z3_OP_PR_MODUS_PONENS,
+Z3_OP_PR_REFLEXIVITY,
+Z3_OP_PR_SYMMETRY,
+Z3_OP_PR_TRANSITIVITY,
+Z3_OP_PR_TRANSITIVITY_STAR,
+Z3_OP_PR_MONOTONICITY,
+Z3_OP_PR_QUANT_INTRO,
+Z3_OP_PR_BIND,
+Z3_OP_PR_DISTRIBUTIVITY,
+Z3_OP_PR_AND_ELIM,
+Z3_OP_PR_NOT_OR_ELIM,
+Z3_OP_PR_REWRITE,
+Z3_OP_PR_REWRITE_STAR,
+Z3_OP_PR_PULL_QUANT,
+Z3_OP_PR_PUSH_QUANT,
+Z3_OP_PR_ELIM_UNUSED_VARS,
+Z3_OP_PR_DER,
+Z3_OP_PR_QUANT_INST,
+Z3_OP_PR_HYPOTHESIS,
+Z3_OP_PR_LEMMA,
+Z3_OP_PR_UNIT_RESOLUTION,
+Z3_OP_PR_IFF_TRUE,
+Z3_OP_PR_IFF_FALSE,
+Z3_OP_PR_COMMUTATIVITY,
+Z3_OP_PR_DEF_AXIOM,
+Z3_OP_PR_ASSUMPTION_ADD,
+Z3_OP_PR_LEMMA_ADD,
+Z3_OP_PR_REDUNDANT_DEL,
+Z3_OP_PR_CLAUSE_TRAIL,
+Z3_OP_PR_DEF_INTRO,
+Z3_OP_PR_APPLY_DEF,
+Z3_OP_PR_IFF_OEQ,
+Z3_OP_PR_NNF_POS,
+Z3_OP_PR_NNF_NEG,
+Z3_OP_PR_SKOLEMIZE,
+Z3_OP_PR_MODUS_PONENS_OEQ,
+Z3_OP_PR_TH_LEMMA,
+Z3_OP_PR_HYPER_RESOLVE,
+
+// Relational algebra
+Z3_OP_RA_STORE = 0x600,
+Z3_OP_RA_EMPTY,
+Z3_OP_RA_IS_EMPTY,
+Z3_OP_RA_JOIN,
+Z3_OP_RA_UNION,
+Z3_OP_RA_WIDEN,
+Z3_OP_RA_PROJECT,
+Z3_OP_RA_FILTER,
+Z3_OP_RA_NEGATION_FILTER,
+Z3_OP_RA_RENAME,
+Z3_OP_RA_COMPLEMENT,
+Z3_OP_RA_SELECT,
+Z3_OP_RA_CLONE,
+Z3_OP_FD_CONSTANT,
+Z3_OP_FD_LT,
+
+// Sequences
+Z3_OP_SEQ_UNIT,
+Z3_OP_SEQ_EMPTY,
+Z3_OP_SEQ_CONCAT,
+Z3_OP_SEQ_PREFIX,
+Z3_OP_SEQ_SUFFIX,
+Z3_OP_SEQ_CONTAINS,
+Z3_OP_SEQ_EXTRACT,
+Z3_OP_SEQ_REPLACE,
+Z3_OP_SEQ_REPLACE_RE,
+Z3_OP_SEQ_REPLACE_RE_ALL,
+Z3_OP_SEQ_REPLACE_ALL,
+Z3_OP_SEQ_AT,
+Z3_OP_SEQ_NTH,
+Z3_OP_SEQ_LENGTH,
+Z3_OP_SEQ_INDEX,
+Z3_OP_SEQ_LAST_INDEX,
+Z3_OP_SEQ_TO_RE,
+Z3_OP_SEQ_IN_RE,
+Z3_OP_SEQ_MAP,
+Z3_OP_SEQ_MAPI,
+Z3_OP_SEQ_FOLDL,
+Z3_OP_SEQ_FOLDLI,
+
+// strings
+Z3_OP_STR_TO_INT,
+Z3_OP_INT_TO_STR,
+Z3_OP_UBV_TO_STR,
+Z3_OP_SBV_TO_STR,
+Z3_OP_STR_TO_CODE,
+Z3_OP_STR_FROM_CODE,
+Z3_OP_STRING_LT,
+Z3_OP_STRING_LE,
+
+// regular expressions
+Z3_OP_RE_PLUS,
+Z3_OP_RE_STAR,
+Z3_OP_RE_OPTION,
+Z3_OP_RE_CONCAT,
+Z3_OP_RE_UNION,
+Z3_OP_RE_RANGE,
+Z3_OP_RE_DIFF,
+Z3_OP_RE_INTERSECT,
+Z3_OP_RE_LOOP,
+Z3_OP_RE_POWER,
+Z3_OP_RE_COMPLEMENT,
+Z3_OP_RE_EMPTY_SET,
+Z3_OP_RE_FULL_SET,
+Z3_OP_RE_FULL_CHAR_SET,
+Z3_OP_RE_OF_PRED,
+Z3_OP_RE_REVERSE,
+Z3_OP_RE_DERIVATIVE,
+
+// char
+Z3_OP_CHAR_CONST,
+Z3_OP_CHAR_LE,
+Z3_OP_CHAR_TO_INT,
+Z3_OP_CHAR_TO_BV,
+Z3_OP_CHAR_FROM_BV,
+Z3_OP_CHAR_IS_DIGIT,
+
+// Auxiliary
+Z3_OP_LABEL = 0x700,
+Z3_OP_LABEL_LIT,
+
+// Datatypes
+Z3_OP_DT_CONSTRUCTOR=0x800,
+Z3_OP_DT_RECOGNISER,
+Z3_OP_DT_IS,
+Z3_OP_DT_ACCESSOR,
+Z3_OP_DT_UPDATE_FIELD,
+
+// Pseudo Booleans
+Z3_OP_PB_AT_MOST=0x900,
+Z3_OP_PB_AT_LEAST,
+Z3_OP_PB_LE,
+Z3_OP_PB_GE,
+Z3_OP_PB_EQ,
+
+// Special relations
+Z3_OP_SPECIAL_RELATION_LO = 0xa000,
+Z3_OP_SPECIAL_RELATION_PO,
+Z3_OP_SPECIAL_RELATION_PLO,
+Z3_OP_SPECIAL_RELATION_TO,
+Z3_OP_SPECIAL_RELATION_TC,
+Z3_OP_SPECIAL_RELATION_TRC,
+
+
+// Floating-Point Arithmetic
+Z3_OP_FPA_RM_NEAREST_TIES_TO_EVEN = 0xb000,
+Z3_OP_FPA_RM_NEAREST_TIES_TO_AWAY,
+Z3_OP_FPA_RM_TOWARD_POSITIVE,
+Z3_OP_FPA_RM_TOWARD_NEGATIVE,
+Z3_OP_FPA_RM_TOWARD_ZERO,
+
+Z3_OP_FPA_NUM,
+Z3_OP_FPA_PLUS_INF,
+Z3_OP_FPA_MINUS_INF,
+Z3_OP_FPA_NAN,
+Z3_OP_FPA_PLUS_ZERO,
+Z3_OP_FPA_MINUS_ZERO,
+
+Z3_OP_FPA_ADD,
+Z3_OP_FPA_SUB,
+Z3_OP_FPA_NEG,
+Z3_OP_FPA_MUL,
+Z3_OP_FPA_DIV,
+Z3_OP_FPA_REM,
+Z3_OP_FPA_ABS,
+Z3_OP_FPA_MIN,
+Z3_OP_FPA_MAX,
+Z3_OP_FPA_FMA,
+Z3_OP_FPA_SQRT,
+Z3_OP_FPA_ROUND_TO_INTEGRAL,
+
+Z3_OP_FPA_EQ,
+Z3_OP_FPA_LT,
+Z3_OP_FPA_GT,
+Z3_OP_FPA_LE,
+Z3_OP_FPA_GE,
+Z3_OP_FPA_IS_NAN,
+Z3_OP_FPA_IS_INF,
+Z3_OP_FPA_IS_ZERO,
+Z3_OP_FPA_IS_NORMAL,
+Z3_OP_FPA_IS_SUBNORMAL,
+Z3_OP_FPA_IS_NEGATIVE,
+Z3_OP_FPA_IS_POSITIVE,
+
+Z3_OP_FPA_FP,
+Z3_OP_FPA_TO_FP,
+Z3_OP_FPA_TO_FP_UNSIGNED,
+Z3_OP_FPA_TO_UBV,
+Z3_OP_FPA_TO_SBV,
+Z3_OP_FPA_TO_REAL,
+
+Z3_OP_FPA_TO_IEEE_BV,
+
+Z3_OP_FPA_BVWRAP,
+Z3_OP_FPA_BV2RM,
+
+Z3_OP_INTERNAL,
+Z3_OP_RECURSIVE,
+
+Z3_OP_UNINTERPRETED
+} Z3_decl_kind;
+
+typedef enum param_kind  {
+Z3_PK_UINT,
+Z3_PK_BOOL,
+Z3_PK_DOUBLE,
+Z3_PK_SYMBOL,
+Z3_PK_STRING,
+Z3_PK_OTHER,
+Z3_PK_INVALID
+} Z3_param_kind;
+
+typedef enum ast_print_mode  {
+Z3_PRINT_SMTLIB_FULL,
+Z3_PRINT_LOW_LEVEL,
+Z3_PRINT_SMTLIB2_COMPLIANT
+} Z3_ast_print_mode;
+
+typedef enum error_code 
+{
+Z3_OK,
+Z3_SORT_ERROR,
+Z3_IOB,
+Z3_INVALID_ARG,
+Z3_PARSER_ERROR,
+Z3_NO_PARSER,
+Z3_INVALID_PATTERN,
+Z3_MEMOUT_FAIL,
+Z3_FILE_ACCESS_ERROR,
+Z3_INTERNAL_FATAL,
+Z3_INVALID_USAGE,
+Z3_DEC_REF_ERROR,
+Z3_EXCEPTION
+} Z3_error_code;
+
+typedef enum goal_prec 
+{
+Z3_GOAL_PRECISE,
+Z3_GOAL_UNDER,
+Z3_GOAL_OVER,
+Z3_GOAL_UNDER_OVER
+} Z3_goal_prec;
+
+ void Z3_global_param_set ([in] Z3_string x0, [in] Z3_string x1);
+ void Z3_global_param_reset_all ();
+ void Z3_global_param_get ([in] Z3_string x0, [out] Z3_string_opt * x1);
+[hidden] Z3_config Z3_mk_config ();
+[hidden] void Z3_del_config ([in] Z3_config x0);
+[hidden] void Z3_set_param_value ([in] Z3_config x0, [in] Z3_string x1, [in] Z3_string x2);
+ void Z3_update_param_value ([in] Z3_context x0, [in] Z3_string x1, [in] Z3_string x2);
+ Z3_param_descrs Z3_get_global_param_descrs ([in] Z3_context x0);
+ void Z3_interrupt ([in] Z3_context x0);
+ void Z3_enable_concurrent_dec_ref ([in] Z3_context x0);
+ Z3_params Z3_mk_params ([in] Z3_context x0);
+ void Z3_params_set_bool ([in] Z3_context x0, [in] Z3_params x1, [in] Z3_symbol x2, [in] bool x3);
+ void Z3_params_set_uint ([in] Z3_context x0, [in] Z3_params x1, [in] Z3_symbol x2, [in] unsigned int x3);
+ void Z3_params_set_double ([in] Z3_context x0, [in] Z3_params x1, [in] Z3_symbol x2, [in] double x3);
+ void Z3_params_set_symbol ([in] Z3_context x0, [in] Z3_params x1, [in] Z3_symbol x2, [in] Z3_symbol x3);
+ Z3_string Z3_params_to_string ([in] Z3_context x0, [in] Z3_params x1);
+ void Z3_params_validate ([in] Z3_context x0, [in] Z3_params x1, [in] Z3_param_descrs x2);
+ Z3_param_kind Z3_param_descrs_get_kind ([in] Z3_context x0, [in] Z3_param_descrs x1, [in] Z3_symbol x2);
+ unsigned int Z3_param_descrs_size ([in] Z3_context x0, [in] Z3_param_descrs x1);
+ Z3_symbol Z3_param_descrs_get_name ([in] Z3_context x0, [in] Z3_param_descrs x1, [in] unsigned int x2);
+ Z3_string Z3_param_descrs_get_documentation ([in] Z3_context x0, [in] Z3_param_descrs x1, [in] Z3_symbol x2);
+ Z3_string Z3_param_descrs_to_string ([in] Z3_context x0, [in] Z3_param_descrs x1);
+ Z3_symbol Z3_mk_int_symbol ([in] Z3_context x0, [in] int x1);
+ Z3_symbol Z3_mk_string_symbol ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_sort Z3_mk_uninterpreted_sort ([in] Z3_context x0, [in] Z3_symbol x1);
+ Z3_sort Z3_mk_type_variable ([in] Z3_context x0, [in] Z3_symbol x1);
+ Z3_sort Z3_mk_bool_sort ([in] Z3_context x0);
+ Z3_sort Z3_mk_int_sort ([in] Z3_context x0);
+ Z3_sort Z3_mk_real_sort ([in] Z3_context x0);
+ Z3_sort Z3_mk_bv_sort ([in] Z3_context x0, [in] unsigned int x1);
+ Z3_sort Z3_mk_finite_domain_sort ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned __int64 x2);
+ Z3_sort Z3_mk_array_sort ([in] Z3_context x0, [in] Z3_sort x1, [in] Z3_sort x2);
+ Z3_sort Z3_mk_array_sort_n ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_sort const * x2, [in] Z3_sort x3);
+ Z3_sort Z3_mk_tuple_sort ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned int x2, [in,size_is(x2)] Z3_symbol const * x3, [in,size_is(x2)] Z3_sort const * x4, [out] Z3_func_decl * x5, [out,size_is(x2)] Z3_func_decl * x6);
+ Z3_sort Z3_mk_enumeration_sort ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned int x2, [in,size_is(x2)] Z3_symbol const * x3, [out,size_is(x2)] Z3_func_decl * x4, [out,size_is(x2)] Z3_func_decl * x5);
+ Z3_sort Z3_mk_list_sort ([in] Z3_context x0, [in] Z3_symbol x1, [in] Z3_sort x2, [out] Z3_func_decl * x3, [out] Z3_func_decl * x4, [out] Z3_func_decl * x5, [out] Z3_func_decl * x6, [out] Z3_func_decl * x7, [out] Z3_func_decl * x8);
+[hidden] Z3_constructor Z3_mk_constructor ([in] Z3_context x0, [in] Z3_symbol x1, [in] Z3_symbol x2, [in] unsigned int x3, [in,size_is(x3)] Z3_symbol const * x4, [in,size_is(x3)] Z3_sort_opt const * x5, [in,size_is(x3)] unsigned int const * x6);
+[hidden] void Z3_del_constructor ([in] Z3_context x0, [in] Z3_constructor x1);
+[hidden] Z3_sort Z3_mk_polymorphic_datatype ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned int x2, [in,size_is(x2)] Z3_sort const * x3, [in] unsigned int x4, [in,size_is(x4)] Z3_constructor const * x5);
+ Z3_sort Z3_mk_datatype_sort ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned int x2, [in,size_is(x2)] Z3_sort const * x3);
+[hidden] Z3_constructor_list Z3_mk_constructor_list ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_constructor const * x2);
+[hidden] void Z3_del_constructor_list ([in] Z3_context x0, [in] Z3_constructor_list x1);
+[hidden] void Z3_mk_datatypes ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_symbol const * x2, [out,size_is(x1)] Z3_sort * x3, [in,size_is(x1)] Z3_constructor_list const * x4);
+ Z3_func_decl Z3_mk_func_decl ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned int x2, [in,size_is(x2)] Z3_sort const * x3, [in] Z3_sort x4);
+ Z3_ast Z3_mk_app ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_ast Z3_mk_const ([in] Z3_context x0, [in] Z3_symbol x1, [in] Z3_sort x2);
+ Z3_func_decl Z3_mk_fresh_func_decl ([in] Z3_context x0, [in] Z3_string x1, [in] unsigned int x2, [in,size_is(x2)] Z3_sort const * x3, [in] Z3_sort x4);
+ Z3_ast Z3_mk_fresh_const ([in] Z3_context x0, [in] Z3_string x1, [in] Z3_sort x2);
+ Z3_func_decl Z3_mk_rec_func_decl ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned int x2, [in,size_is(x2)] Z3_sort const * x3, [in] Z3_sort x4);
+ void Z3_add_rec_def ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3, [in] Z3_ast x4);
+ Z3_ast Z3_mk_true ([in] Z3_context x0);
+ Z3_ast Z3_mk_false ([in] Z3_context x0);
+ Z3_ast Z3_mk_eq ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_distinct ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_not ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_ite ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_iff ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_implies ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_xor ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_and ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_or ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_add ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_mul ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_sub ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_unary_minus ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_div ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_mod ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_rem ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_power ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_abs ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_lt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_le ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_gt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_ge ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_divides ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_int2real ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_real2int ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_is_int ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_bvnot ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_bvredand ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_bvredor ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_bvand ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvor ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvxor ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvnand ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvnor ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvxnor ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvneg ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_bvadd ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsub ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvmul ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvudiv ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsdiv ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvurem ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsrem ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsmod ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvult ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvslt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvule ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsle ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvuge ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsge ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvugt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsgt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_concat ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_extract ([in] Z3_context x0, [in] unsigned int x1, [in] unsigned int x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_sign_ext ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_zero_ext ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_repeat ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bit2bool ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvshl ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvlshr ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvashr ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_rotate_left ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_rotate_right ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_ext_rotate_left ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_ext_rotate_right ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_int2bv ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bv2int ([in] Z3_context x0, [in] Z3_ast x1, [in] bool x2);
+ Z3_ast Z3_mk_bvadd_no_overflow ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] bool x3);
+ Z3_ast Z3_mk_bvadd_no_underflow ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsub_no_overflow ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvsub_no_underflow ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] bool x3);
+ Z3_ast Z3_mk_bvsdiv_no_overflow ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_bvneg_no_overflow ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_bvmul_no_overflow ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] bool x3);
+ Z3_ast Z3_mk_bvmul_no_underflow ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_select ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_select_n ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_ast Z3_mk_store ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_store_n ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3, [in] Z3_ast x4);
+ Z3_ast Z3_mk_const_array ([in] Z3_context x0, [in] Z3_sort x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_map ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_ast Z3_mk_array_default ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_as_array ([in] Z3_context x0, [in] Z3_func_decl x1);
+ Z3_sort Z3_mk_set_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_empty_set ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_full_set ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_set_add ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_set_del ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_set_union ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_set_intersect ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_set_difference ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_set_complement ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_set_member ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_set_subset ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_array_ext ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_numeral ([in] Z3_context x0, [in] Z3_string x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_real ([in] Z3_context x0, [in] int x1, [in] int x2);
+ Z3_ast Z3_mk_real_int64 ([in] Z3_context x0, [in] __int64 x1, [in] __int64 x2);
+ Z3_ast Z3_mk_int ([in] Z3_context x0, [in] int x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_unsigned_int ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_int64 ([in] Z3_context x0, [in] __int64 x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_unsigned_int64 ([in] Z3_context x0, [in] unsigned __int64 x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_bv_numeral ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] bool const * x2);
+ Z3_sort Z3_mk_seq_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ bool Z3_is_seq_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_sort Z3_get_seq_sort_basis ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_sort Z3_mk_re_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ bool Z3_is_re_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_sort Z3_get_re_sort_basis ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_sort Z3_mk_string_sort ([in] Z3_context x0);
+ Z3_sort Z3_mk_char_sort ([in] Z3_context x0);
+ bool Z3_is_string_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ bool Z3_is_char_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_string ([in] Z3_context x0, [in] Z3_string x1);
+[hidden] Z3_ast Z3_mk_lstring ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_string x2);
+ Z3_ast Z3_mk_u32string ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] unsigned int const * x2);
+ bool Z3_is_string ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_string Z3_get_string ([in] Z3_context x0, [in] Z3_ast x1);
+ unsigned int Z3_get_string_length ([in] Z3_context x0, [in] Z3_ast x1);
+ void Z3_get_string_contents ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [out,size_is(x2)] unsigned int * x3);
+ Z3_ast Z3_mk_seq_empty ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_seq_unit ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_seq_concat ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_seq_prefix ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_seq_suffix ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_seq_contains ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_str_lt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_str_le ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_seq_extract ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_seq_replace ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_seq_replace_all ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_seq_replace_re ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_seq_replace_re_all ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_seq_at ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_seq_nth ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_seq_length ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_seq_index ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_seq_last_index ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_seq_map ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_seq_mapi ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_seq_foldl ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_seq_foldli ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3, [in] Z3_ast x4);
+ Z3_ast Z3_mk_str_to_int ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_int_to_str ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_string_to_code ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_string_from_code ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_ubv_to_str ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_sbv_to_str ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_seq_to_re ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_seq_in_re ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_re_plus ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_re_star ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_re_option ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_re_union ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_re_concat ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_re_range ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_re_allchar ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_re_loop ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in] unsigned int x3);
+ Z3_ast Z3_mk_re_power ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ Z3_ast Z3_mk_re_intersect ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_re_complement ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_re_diff ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_re_empty ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_re_full ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_char ([in] Z3_context x0, [in] unsigned int x1);
+ Z3_ast Z3_mk_char_le ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_char_to_int ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_char_to_bv ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_char_from_bv ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_char_is_digit ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_func_decl Z3_mk_linear_order ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ Z3_func_decl Z3_mk_partial_order ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ Z3_func_decl Z3_mk_piecewise_linear_order ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ Z3_func_decl Z3_mk_tree_order ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ Z3_func_decl Z3_mk_transitive_closure ([in] Z3_context x0, [in] Z3_func_decl x1);
+ Z3_pattern Z3_mk_pattern ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_bound ([in] Z3_context x0, [in] unsigned int x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_forall ([in] Z3_context x0, [in] unsigned int x1, [in] unsigned int x2, [in,size_is(x2)] Z3_pattern const * x3, [in] unsigned int x4, [in,size_is(x4)] Z3_sort const * x5, [in,size_is(x4)] Z3_symbol const * x6, [in] Z3_ast x7);
+ Z3_ast Z3_mk_exists ([in] Z3_context x0, [in] unsigned int x1, [in] unsigned int x2, [in,size_is(x2)] Z3_pattern const * x3, [in] unsigned int x4, [in,size_is(x4)] Z3_sort const * x5, [in,size_is(x4)] Z3_symbol const * x6, [in] Z3_ast x7);
+ Z3_ast Z3_mk_quantifier ([in] Z3_context x0, [in] bool x1, [in] unsigned int x2, [in] unsigned int x3, [in,size_is(x3)] Z3_pattern const * x4, [in] unsigned int x5, [in,size_is(x5)] Z3_sort const * x6, [in,size_is(x5)] Z3_symbol const * x7, [in] Z3_ast x8);
+ Z3_ast Z3_mk_quantifier_ex ([in] Z3_context x0, [in] bool x1, [in] unsigned int x2, [in] Z3_symbol x3, [in] Z3_symbol x4, [in] unsigned int x5, [in,size_is(x5)] Z3_pattern const * x6, [in] unsigned int x7, [in,size_is(x7)] Z3_ast const * x8, [in] unsigned int x9, [in,size_is(x9)] Z3_sort const * x10, [in,size_is(x9)] Z3_symbol const * x11, [in] Z3_ast x12);
+ Z3_ast Z3_mk_forall_const ([in] Z3_context x0, [in] unsigned int x1, [in] unsigned int x2, [in,size_is(x2)] Z3_app const * x3, [in] unsigned int x4, [in,size_is(x4)] Z3_pattern const * x5, [in] Z3_ast x6);
+ Z3_ast Z3_mk_exists_const ([in] Z3_context x0, [in] unsigned int x1, [in] unsigned int x2, [in,size_is(x2)] Z3_app const * x3, [in] unsigned int x4, [in,size_is(x4)] Z3_pattern const * x5, [in] Z3_ast x6);
+ Z3_ast Z3_mk_quantifier_const ([in] Z3_context x0, [in] bool x1, [in] unsigned int x2, [in] unsigned int x3, [in,size_is(x3)] Z3_app const * x4, [in] unsigned int x5, [in,size_is(x5)] Z3_pattern const * x6, [in] Z3_ast x7);
+ Z3_ast Z3_mk_quantifier_const_ex ([in] Z3_context x0, [in] bool x1, [in] unsigned int x2, [in] Z3_symbol x3, [in] Z3_symbol x4, [in] unsigned int x5, [in,size_is(x5)] Z3_app const * x6, [in] unsigned int x7, [in,size_is(x7)] Z3_pattern const * x8, [in] unsigned int x9, [in,size_is(x9)] Z3_ast const * x10, [in] Z3_ast x11);
+ Z3_ast Z3_mk_lambda ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_sort const * x2, [in,size_is(x1)] Z3_symbol const * x3, [in] Z3_ast x4);
+ Z3_ast Z3_mk_lambda_const ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_app const * x2, [in] Z3_ast x3);
+ Z3_symbol_kind Z3_get_symbol_kind ([in] Z3_context x0, [in] Z3_symbol x1);
+ int Z3_get_symbol_int ([in] Z3_context x0, [in] Z3_symbol x1);
+ Z3_string Z3_get_symbol_string ([in] Z3_context x0, [in] Z3_symbol x1);
+ Z3_symbol Z3_get_sort_name ([in] Z3_context x0, [in] Z3_sort x1);
+ unsigned int Z3_get_sort_id ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_sort_to_ast ([in] Z3_context x0, [in] Z3_sort x1);
+ bool Z3_is_eq_sort ([in] Z3_context x0, [in] Z3_sort x1, [in] Z3_sort x2);
+ Z3_sort_kind Z3_get_sort_kind ([in] Z3_context x0, [in] Z3_sort x1);
+ unsigned int Z3_get_bv_sort_size ([in] Z3_context x0, [in] Z3_sort x1);
+ bool Z3_get_finite_domain_sort_size ([in] Z3_context x0, [in] Z3_sort x1, [out] unsigned __int64 * x2);
+ unsigned int Z3_get_array_arity ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_sort Z3_get_array_sort_domain ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_sort Z3_get_array_sort_domain_n ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ Z3_sort Z3_get_array_sort_range ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_func_decl Z3_get_tuple_sort_mk_decl ([in] Z3_context x0, [in] Z3_sort x1);
+ unsigned int Z3_get_tuple_sort_num_fields ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_func_decl Z3_get_tuple_sort_field_decl ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ bool Z3_is_recursive_datatype_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ unsigned int Z3_get_datatype_sort_num_constructors ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_func_decl Z3_get_datatype_sort_constructor ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ Z3_func_decl Z3_get_datatype_sort_recognizer ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ Z3_func_decl Z3_get_datatype_sort_constructor_accessor ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2, [in] unsigned int x3);
+ Z3_ast Z3_datatype_update_field ([in] Z3_context x0, [in] Z3_func_decl x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ unsigned int Z3_get_relation_arity ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_sort Z3_get_relation_column ([in] Z3_context x0, [in] Z3_sort x1, [in] unsigned int x2);
+ Z3_ast Z3_mk_atmost ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2, [in] unsigned int x3);
+ Z3_ast Z3_mk_atleast ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2, [in] unsigned int x3);
+ Z3_ast Z3_mk_pble ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2, [in,size_is(x1)] int const * x3, [in] int x4);
+ Z3_ast Z3_mk_pbge ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2, [in,size_is(x1)] int const * x3, [in] int x4);
+ Z3_ast Z3_mk_pbeq ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2, [in,size_is(x1)] int const * x3, [in] int x4);
+ Z3_ast Z3_func_decl_to_ast ([in] Z3_context x0, [in] Z3_func_decl x1);
+ bool Z3_is_eq_func_decl ([in] Z3_context x0, [in] Z3_func_decl x1, [in] Z3_func_decl x2);
+ unsigned int Z3_get_func_decl_id ([in] Z3_context x0, [in] Z3_func_decl x1);
+ Z3_symbol Z3_get_decl_name ([in] Z3_context x0, [in] Z3_func_decl x1);
+ Z3_decl_kind Z3_get_decl_kind ([in] Z3_context x0, [in] Z3_func_decl x1);
+ unsigned int Z3_get_domain_size ([in] Z3_context x0, [in] Z3_func_decl x1);
+ Z3_sort Z3_get_domain ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ Z3_sort Z3_get_range ([in] Z3_context x0, [in] Z3_func_decl x1);
+ unsigned int Z3_get_decl_num_parameters ([in] Z3_context x0, [in] Z3_func_decl x1);
+ Z3_parameter_kind Z3_get_decl_parameter_kind ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ int Z3_get_decl_int_parameter ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ double Z3_get_decl_double_parameter ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ Z3_symbol Z3_get_decl_symbol_parameter ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ Z3_sort Z3_get_decl_sort_parameter ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ Z3_ast Z3_get_decl_ast_parameter ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ Z3_func_decl Z3_get_decl_func_decl_parameter ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ Z3_string Z3_get_decl_rational_parameter ([in] Z3_context x0, [in] Z3_func_decl x1, [in] unsigned int x2);
+ Z3_ast Z3_app_to_ast ([in] Z3_context x0, [in] Z3_app x1);
+ Z3_func_decl Z3_get_app_decl ([in] Z3_context x0, [in] Z3_app x1);
+ unsigned int Z3_get_app_num_args ([in] Z3_context x0, [in] Z3_app x1);
+ Z3_ast Z3_get_app_arg ([in] Z3_context x0, [in] Z3_app x1, [in] unsigned int x2);
+ bool Z3_is_eq_ast ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ unsigned int Z3_get_ast_id ([in] Z3_context x0, [in] Z3_ast x1);
+ unsigned int Z3_get_ast_hash ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_sort Z3_get_sort ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_is_well_sorted ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_lbool Z3_get_bool_value ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast_kind Z3_get_ast_kind ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_is_app ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_is_ground ([in] Z3_context x0, [in] Z3_ast x1);
+ unsigned int Z3_get_depth ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_is_numeral_ast ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_is_algebraic_number ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_app Z3_to_app ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_func_decl Z3_to_func_decl ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_string Z3_get_numeral_string ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_string Z3_get_numeral_binary_string ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_string Z3_get_numeral_decimal_string ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ double Z3_get_numeral_double ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_get_numerator ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_get_denominator ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_get_numeral_int ([in] Z3_context x0, [in] Z3_ast x1, [out] int * x2);
+ bool Z3_get_numeral_uint ([in] Z3_context x0, [in] Z3_ast x1, [out] unsigned int * x2);
+ bool Z3_get_numeral_uint64 ([in] Z3_context x0, [in] Z3_ast x1, [out] unsigned __int64 * x2);
+ bool Z3_get_numeral_int64 ([in] Z3_context x0, [in] Z3_ast x1, [out] __int64 * x2);
+ bool Z3_get_numeral_rational_int64 ([in] Z3_context x0, [in] Z3_ast x1, [out] __int64 * x2, [out] __int64 * x3);
+ Z3_ast Z3_get_algebraic_number_lower ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ Z3_ast Z3_get_algebraic_number_upper ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ Z3_ast Z3_pattern_to_ast ([in] Z3_context x0, [in] Z3_pattern x1);
+ unsigned int Z3_get_pattern_num_terms ([in] Z3_context x0, [in] Z3_pattern x1);
+ Z3_ast Z3_get_pattern ([in] Z3_context x0, [in] Z3_pattern x1, [in] unsigned int x2);
+ unsigned int Z3_get_index_value ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_is_quantifier_forall ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_is_quantifier_exists ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_is_lambda ([in] Z3_context x0, [in] Z3_ast x1);
+ unsigned int Z3_get_quantifier_weight ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_symbol Z3_get_quantifier_skolem_id ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_symbol Z3_get_quantifier_id ([in] Z3_context x0, [in] Z3_ast x1);
+ unsigned int Z3_get_quantifier_num_patterns ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_pattern Z3_get_quantifier_pattern_ast ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ unsigned int Z3_get_quantifier_num_no_patterns ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_get_quantifier_no_pattern_ast ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ unsigned int Z3_get_quantifier_num_bound ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_symbol Z3_get_quantifier_bound_name ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ Z3_sort Z3_get_quantifier_bound_sort ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ Z3_ast Z3_get_quantifier_body ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_simplify ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_simplify_ex ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_params x2);
+ Z3_string Z3_simplify_get_help ([in] Z3_context x0);
+ Z3_param_descrs Z3_simplify_get_param_descrs ([in] Z3_context x0);
+ Z3_ast Z3_update_term ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_ast Z3_substitute ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3, [in,size_is(x2)] Z3_ast const * x4);
+ Z3_ast Z3_substitute_vars ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_ast Z3_substitute_funs ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in,size_is(x2)] Z3_func_decl const * x3, [in,size_is(x2)] Z3_ast const * x4);
+ Z3_ast Z3_translate ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_context x2);
+ Z3_model Z3_mk_model ([in] Z3_context x0);
+ void Z3_model_eval ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_ast x2, [in] bool x3, [out] Z3_ast_opt * x4);
+ Z3_ast_opt Z3_model_get_const_interp ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_func_decl x2);
+ bool Z3_model_has_interp ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_func_decl x2);
+ Z3_func_interp_opt Z3_model_get_func_interp ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_func_decl x2);
+ unsigned int Z3_model_get_num_consts ([in] Z3_context x0, [in] Z3_model x1);
+ Z3_func_decl Z3_model_get_const_decl ([in] Z3_context x0, [in] Z3_model x1, [in] unsigned int x2);
+ unsigned int Z3_model_get_num_funcs ([in] Z3_context x0, [in] Z3_model x1);
+ Z3_func_decl Z3_model_get_func_decl ([in] Z3_context x0, [in] Z3_model x1, [in] unsigned int x2);
+ unsigned int Z3_model_get_num_sorts ([in] Z3_context x0, [in] Z3_model x1);
+ Z3_sort Z3_model_get_sort ([in] Z3_context x0, [in] Z3_model x1, [in] unsigned int x2);
+ Z3_ast_vector Z3_model_get_sort_universe ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_sort x2);
+ Z3_model Z3_model_translate ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_context x2);
+ bool Z3_is_as_array ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_func_decl Z3_get_as_array_func_decl ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_func_interp Z3_add_func_interp ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_func_decl x2, [in] Z3_ast x3);
+ void Z3_add_const_interp ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_func_decl x2, [in] Z3_ast x3);
+ unsigned int Z3_func_interp_get_num_entries ([in] Z3_context x0, [in] Z3_func_interp x1);
+ Z3_func_entry Z3_func_interp_get_entry ([in] Z3_context x0, [in] Z3_func_interp x1, [in] unsigned int x2);
+ Z3_ast Z3_func_interp_get_else ([in] Z3_context x0, [in] Z3_func_interp x1);
+ void Z3_func_interp_set_else ([in] Z3_context x0, [in] Z3_func_interp x1, [in] Z3_ast x2);
+ unsigned int Z3_func_interp_get_arity ([in] Z3_context x0, [in] Z3_func_interp x1);
+ void Z3_func_interp_add_entry ([in] Z3_context x0, [in] Z3_func_interp x1, [in] Z3_ast_vector x2, [in] Z3_ast x3);
+ Z3_ast Z3_func_entry_get_value ([in] Z3_context x0, [in] Z3_func_entry x1);
+ unsigned int Z3_func_entry_get_num_args ([in] Z3_context x0, [in] Z3_func_entry x1);
+ Z3_ast Z3_func_entry_get_arg ([in] Z3_context x0, [in] Z3_func_entry x1, [in] unsigned int x2);
+ bool Z3_open_log ([in] Z3_string x0);
+ void Z3_append_log ([in] Z3_string x0);
+ void Z3_close_log ();
+ void Z3_toggle_warning_messages ([in] bool x0);
+ void Z3_set_ast_print_mode ([in] Z3_context x0, [in] Z3_ast_print_mode x1);
+ Z3_string Z3_ast_to_string ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_string Z3_pattern_to_string ([in] Z3_context x0, [in] Z3_pattern x1);
+ Z3_string Z3_sort_to_string ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_string Z3_func_decl_to_string ([in] Z3_context x0, [in] Z3_func_decl x1);
+ Z3_string Z3_model_to_string ([in] Z3_context x0, [in] Z3_model x1);
+ Z3_string Z3_benchmark_to_smtlib_string ([in] Z3_context x0, [in] Z3_string x1, [in] Z3_string x2, [in] Z3_string x3, [in] Z3_string x4, [in] unsigned int x5, [in,size_is(x5)] Z3_ast const * x6, [in] Z3_ast x7);
+ Z3_ast_vector Z3_parse_smtlib2_string ([in] Z3_context x0, [in] Z3_string x1, [in] unsigned int x2, [in,size_is(x2)] Z3_symbol const * x3, [in,size_is(x2)] Z3_sort const * x4, [in] unsigned int x5, [in,size_is(x5)] Z3_symbol const * x6, [in,size_is(x5)] Z3_func_decl const * x7);
+ Z3_ast_vector Z3_parse_smtlib2_file ([in] Z3_context x0, [in] Z3_string x1, [in] unsigned int x2, [in,size_is(x2)] Z3_symbol const * x3, [in,size_is(x2)] Z3_sort const * x4, [in] unsigned int x5, [in,size_is(x5)] Z3_symbol const * x6, [in,size_is(x5)] Z3_func_decl const * x7);
+ Z3_string Z3_eval_smtlib2_string ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_parser_context Z3_mk_parser_context ([in] Z3_context x0);
+ void Z3_parser_context_add_sort ([in] Z3_context x0, [in] Z3_parser_context x1, [in] Z3_sort x2);
+ void Z3_parser_context_add_decl ([in] Z3_context x0, [in] Z3_parser_context x1, [in] Z3_func_decl x2);
+ Z3_ast_vector Z3_parser_context_from_string ([in] Z3_context x0, [in] Z3_parser_context x1, [in] Z3_string x2);
+ void Z3_set_error ([in] Z3_context x0, [in] Z3_error_code x1);
+ void Z3_get_version ([out] unsigned int * x0, [out] unsigned int * x1, [out] unsigned int * x2, [out] unsigned int * x3);
+ Z3_string Z3_get_full_version ();
+ void Z3_enable_trace ([in] Z3_string x0);
+ void Z3_disable_trace ([in] Z3_string x0);
+ Z3_goal Z3_mk_goal ([in] Z3_context x0, [in] bool x1, [in] bool x2, [in] bool x3);
+ Z3_goal_prec Z3_goal_precision ([in] Z3_context x0, [in] Z3_goal x1);
+ void Z3_goal_assert ([in] Z3_context x0, [in] Z3_goal x1, [in] Z3_ast x2);
+ bool Z3_goal_inconsistent ([in] Z3_context x0, [in] Z3_goal x1);
+ unsigned int Z3_goal_depth ([in] Z3_context x0, [in] Z3_goal x1);
+ void Z3_goal_reset ([in] Z3_context x0, [in] Z3_goal x1);
+ unsigned int Z3_goal_size ([in] Z3_context x0, [in] Z3_goal x1);
+ Z3_ast Z3_goal_formula ([in] Z3_context x0, [in] Z3_goal x1, [in] unsigned int x2);
+ unsigned int Z3_goal_num_exprs ([in] Z3_context x0, [in] Z3_goal x1);
+ bool Z3_goal_is_decided_sat ([in] Z3_context x0, [in] Z3_goal x1);
+ bool Z3_goal_is_decided_unsat ([in] Z3_context x0, [in] Z3_goal x1);
+ Z3_goal Z3_goal_translate ([in] Z3_context x0, [in] Z3_goal x1, [in] Z3_context x2);
+ Z3_model_opt Z3_goal_convert_model ([in] Z3_context x0, [in] Z3_goal x1, [in] Z3_model_opt x2);
+ Z3_string Z3_goal_to_string ([in] Z3_context x0, [in] Z3_goal x1);
+ Z3_string Z3_goal_to_dimacs_string ([in] Z3_context x0, [in] Z3_goal x1, [in] bool x2);
+ Z3_tactic Z3_mk_tactic ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_probe Z3_mk_probe ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_tactic Z3_tactic_and_then ([in] Z3_context x0, [in] Z3_tactic x1, [in] Z3_tactic x2);
+ Z3_tactic Z3_tactic_or_else ([in] Z3_context x0, [in] Z3_tactic x1, [in] Z3_tactic x2);
+ Z3_tactic Z3_tactic_par_or ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_tactic const * x2);
+ Z3_tactic Z3_tactic_par_and_then ([in] Z3_context x0, [in] Z3_tactic x1, [in] Z3_tactic x2);
+ Z3_tactic Z3_tactic_try_for ([in] Z3_context x0, [in] Z3_tactic x1, [in] unsigned int x2);
+ Z3_tactic Z3_tactic_when ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_tactic x2);
+ Z3_tactic Z3_tactic_cond ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_tactic x2, [in] Z3_tactic x3);
+ Z3_tactic Z3_tactic_repeat ([in] Z3_context x0, [in] Z3_tactic x1, [in] unsigned int x2);
+ Z3_tactic Z3_tactic_skip ([in] Z3_context x0);
+ Z3_tactic Z3_tactic_fail ([in] Z3_context x0);
+ Z3_tactic Z3_tactic_fail_if ([in] Z3_context x0, [in] Z3_probe x1);
+ Z3_tactic Z3_tactic_fail_if_not_decided ([in] Z3_context x0);
+ Z3_tactic Z3_tactic_using_params ([in] Z3_context x0, [in] Z3_tactic x1, [in] Z3_params x2);
+ Z3_simplifier Z3_mk_simplifier ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_solver Z3_solver_add_simplifier ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_simplifier x2);
+ Z3_simplifier Z3_simplifier_and_then ([in] Z3_context x0, [in] Z3_simplifier x1, [in] Z3_simplifier x2);
+ Z3_simplifier Z3_simplifier_using_params ([in] Z3_context x0, [in] Z3_simplifier x1, [in] Z3_params x2);
+ unsigned int Z3_get_num_simplifiers ([in] Z3_context x0);
+ Z3_string Z3_get_simplifier_name ([in] Z3_context x0, [in] unsigned int x1);
+ Z3_string Z3_simplifier_get_help ([in] Z3_context x0, [in] Z3_simplifier x1);
+ Z3_param_descrs Z3_simplifier_get_param_descrs ([in] Z3_context x0, [in] Z3_simplifier x1);
+ Z3_string Z3_simplifier_get_descr ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_probe Z3_probe_const ([in] Z3_context x0, [in] double x1);
+ Z3_probe Z3_probe_lt ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_probe x2);
+ Z3_probe Z3_probe_gt ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_probe x2);
+ Z3_probe Z3_probe_le ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_probe x2);
+ Z3_probe Z3_probe_ge ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_probe x2);
+ Z3_probe Z3_probe_eq ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_probe x2);
+ Z3_probe Z3_probe_and ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_probe x2);
+ Z3_probe Z3_probe_or ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_probe x2);
+ Z3_probe Z3_probe_not ([in] Z3_context x0, [in] Z3_probe x1);
+ unsigned int Z3_get_num_tactics ([in] Z3_context x0);
+ Z3_string Z3_get_tactic_name ([in] Z3_context x0, [in] unsigned int x1);
+ unsigned int Z3_get_num_probes ([in] Z3_context x0);
+ Z3_string Z3_get_probe_name ([in] Z3_context x0, [in] unsigned int x1);
+ Z3_string Z3_tactic_get_help ([in] Z3_context x0, [in] Z3_tactic x1);
+ Z3_param_descrs Z3_tactic_get_param_descrs ([in] Z3_context x0, [in] Z3_tactic x1);
+ Z3_string Z3_tactic_get_descr ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_string Z3_probe_get_descr ([in] Z3_context x0, [in] Z3_string x1);
+ double Z3_probe_apply ([in] Z3_context x0, [in] Z3_probe x1, [in] Z3_goal x2);
+ Z3_apply_result Z3_tactic_apply ([in] Z3_context x0, [in] Z3_tactic x1, [in] Z3_goal x2);
+ Z3_apply_result Z3_tactic_apply_ex ([in] Z3_context x0, [in] Z3_tactic x1, [in] Z3_goal x2, [in] Z3_params x3);
+ Z3_string Z3_apply_result_to_string ([in] Z3_context x0, [in] Z3_apply_result x1);
+ unsigned int Z3_apply_result_get_num_subgoals ([in] Z3_context x0, [in] Z3_apply_result x1);
+ Z3_goal Z3_apply_result_get_subgoal ([in] Z3_context x0, [in] Z3_apply_result x1, [in] unsigned int x2);
+ Z3_solver Z3_mk_solver ([in] Z3_context x0);
+ Z3_solver Z3_mk_simple_solver ([in] Z3_context x0);
+ Z3_solver Z3_mk_solver_for_logic ([in] Z3_context x0, [in] Z3_symbol x1);
+ Z3_solver Z3_mk_solver_from_tactic ([in] Z3_context x0, [in] Z3_tactic x1);
+ Z3_solver Z3_solver_translate ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_context x2);
+ void Z3_solver_import_model_converter ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_solver x2);
+ Z3_string Z3_solver_get_help ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_param_descrs Z3_solver_get_param_descrs ([in] Z3_context x0, [in] Z3_solver x1);
+ void Z3_solver_set_params ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_params x2);
+ void Z3_solver_interrupt ([in] Z3_context x0, [in] Z3_solver x1);
+ void Z3_solver_push ([in] Z3_context x0, [in] Z3_solver x1);
+ void Z3_solver_pop ([in] Z3_context x0, [in] Z3_solver x1, [in] unsigned int x2);
+ void Z3_solver_reset ([in] Z3_context x0, [in] Z3_solver x1);
+ unsigned int Z3_solver_get_num_scopes ([in] Z3_context x0, [in] Z3_solver x1);
+ void Z3_solver_assert ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast x2);
+ void Z3_solver_assert_and_track ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ void Z3_solver_from_file ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_string x2);
+ void Z3_solver_from_string ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_string x2);
+ Z3_ast_vector Z3_solver_get_assertions ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_ast_vector Z3_solver_get_units ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_ast_vector Z3_solver_get_trail ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_ast_vector Z3_solver_get_non_units ([in] Z3_context x0, [in] Z3_solver x1);
+[hidden] void Z3_solver_get_levels ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast_vector x2, [in] unsigned int x3, [out,size_is(x3)] unsigned int * x4);
+ Z3_ast Z3_solver_congruence_root ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast x2);
+ Z3_ast Z3_solver_congruence_next ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast x2);
+ Z3_ast Z3_solver_congruence_explain ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ void Z3_solver_solve_for ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast_vector x2, [in] Z3_ast_vector x3, [in] Z3_ast_vector x4);
+ bool Z3_solver_next_split ([in] Z3_context x0, [in] Z3_solver_callback x1, [in] Z3_ast x2, [in] unsigned int x3, [in] Z3_lbool x4);
+ Z3_func_decl Z3_solver_propagate_declare ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned int x2, [in,size_is(x2)] Z3_sort const * x3, [in] Z3_sort x4);
+ void Z3_solver_propagate_register ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast x2);
+ void Z3_solver_propagate_register_cb ([in] Z3_context x0, [in] Z3_solver_callback x1, [in] Z3_ast x2);
+ bool Z3_solver_propagate_consequence ([in] Z3_context x0, [in] Z3_solver_callback x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3, [in] unsigned int x4, [in,size_is(x4)] Z3_ast const * x5, [in,size_is(x4)] Z3_ast const * x6, [in] Z3_ast x7);
+ void Z3_solver_set_initial_value ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_lbool Z3_solver_check ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_lbool Z3_solver_check_assumptions ([in] Z3_context x0, [in] Z3_solver x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_lbool Z3_get_implied_equalities ([in] Z3_context x0, [in] Z3_solver x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3, [out,size_is(x2)] unsigned int * x4);
+ Z3_lbool Z3_solver_get_consequences ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast_vector x2, [in] Z3_ast_vector x3, [in] Z3_ast_vector x4);
+ Z3_ast_vector Z3_solver_cube ([in] Z3_context x0, [in] Z3_solver x1, [in] Z3_ast_vector x2, [in] unsigned int x3);
+ Z3_model Z3_solver_get_model ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_ast Z3_solver_get_proof ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_ast_vector Z3_solver_get_unsat_core ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_string Z3_solver_get_reason_unknown ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_stats Z3_solver_get_statistics ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_string Z3_solver_to_string ([in] Z3_context x0, [in] Z3_solver x1);
+ Z3_string Z3_solver_to_dimacs_string ([in] Z3_context x0, [in] Z3_solver x1, [in] bool x2);
+ Z3_string Z3_stats_to_string ([in] Z3_context x0, [in] Z3_stats x1);
+ unsigned int Z3_stats_size ([in] Z3_context x0, [in] Z3_stats x1);
+ Z3_string Z3_stats_get_key ([in] Z3_context x0, [in] Z3_stats x1, [in] unsigned int x2);
+ bool Z3_stats_is_uint ([in] Z3_context x0, [in] Z3_stats x1, [in] unsigned int x2);
+ bool Z3_stats_is_double ([in] Z3_context x0, [in] Z3_stats x1, [in] unsigned int x2);
+ unsigned int Z3_stats_get_uint_value ([in] Z3_context x0, [in] Z3_stats x1, [in] unsigned int x2);
+ double Z3_stats_get_double_value ([in] Z3_context x0, [in] Z3_stats x1, [in] unsigned int x2);
+ unsigned __int64 Z3_get_estimated_alloc_size ();
+ Z3_ast_vector Z3_mk_ast_vector ([in] Z3_context x0);
+ unsigned int Z3_ast_vector_size ([in] Z3_context x0, [in] Z3_ast_vector x1);
+ Z3_ast Z3_ast_vector_get ([in] Z3_context x0, [in] Z3_ast_vector x1, [in] unsigned int x2);
+ void Z3_ast_vector_set ([in] Z3_context x0, [in] Z3_ast_vector x1, [in] unsigned int x2, [in] Z3_ast x3);
+ void Z3_ast_vector_resize ([in] Z3_context x0, [in] Z3_ast_vector x1, [in] unsigned int x2);
+ void Z3_ast_vector_push ([in] Z3_context x0, [in] Z3_ast_vector x1, [in] Z3_ast x2);
+ Z3_ast_vector Z3_ast_vector_translate ([in] Z3_context x0, [in] Z3_ast_vector x1, [in] Z3_context x2);
+ Z3_string Z3_ast_vector_to_string ([in] Z3_context x0, [in] Z3_ast_vector x1);
+ Z3_ast_map Z3_mk_ast_map ([in] Z3_context x0);
+ bool Z3_ast_map_contains ([in] Z3_context x0, [in] Z3_ast_map x1, [in] Z3_ast x2);
+ Z3_ast Z3_ast_map_find ([in] Z3_context x0, [in] Z3_ast_map x1, [in] Z3_ast x2);
+ void Z3_ast_map_insert ([in] Z3_context x0, [in] Z3_ast_map x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ void Z3_ast_map_erase ([in] Z3_context x0, [in] Z3_ast_map x1, [in] Z3_ast x2);
+ void Z3_ast_map_reset ([in] Z3_context x0, [in] Z3_ast_map x1);
+ unsigned int Z3_ast_map_size ([in] Z3_context x0, [in] Z3_ast_map x1);
+ Z3_ast_vector Z3_ast_map_keys ([in] Z3_context x0, [in] Z3_ast_map x1);
+ Z3_string Z3_ast_map_to_string ([in] Z3_context x0, [in] Z3_ast_map x1);
+ bool Z3_algebraic_is_value ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_algebraic_is_pos ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_algebraic_is_neg ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_algebraic_is_zero ([in] Z3_context x0, [in] Z3_ast x1);
+ int Z3_algebraic_sign ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_algebraic_add ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_algebraic_sub ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_algebraic_mul ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_algebraic_div ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_algebraic_root ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ Z3_ast Z3_algebraic_power ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2);
+ bool Z3_algebraic_lt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ bool Z3_algebraic_gt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ bool Z3_algebraic_le ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ bool Z3_algebraic_ge ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ bool Z3_algebraic_eq ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ bool Z3_algebraic_neq ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast_vector Z3_algebraic_roots ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ int Z3_algebraic_eval ([in] Z3_context x0, [in] Z3_ast x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_ast_vector Z3_algebraic_get_poly ([in] Z3_context x0, [in] Z3_ast x1);
+ unsigned int Z3_algebraic_get_i ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast_vector Z3_polynomial_subresultants ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_rcf_num Z3_rcf_mk_rational ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_rcf_num Z3_rcf_mk_small_int ([in] Z3_context x0, [in] int x1);
+ Z3_rcf_num Z3_rcf_mk_pi ([in] Z3_context x0);
+ Z3_rcf_num Z3_rcf_mk_e ([in] Z3_context x0);
+ Z3_rcf_num Z3_rcf_mk_infinitesimal ([in] Z3_context x0);
+ Z3_rcf_num Z3_rcf_add ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ Z3_rcf_num Z3_rcf_sub ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ Z3_rcf_num Z3_rcf_mul ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ Z3_rcf_num Z3_rcf_div ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ Z3_rcf_num Z3_rcf_neg ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ Z3_rcf_num Z3_rcf_inv ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ Z3_rcf_num Z3_rcf_power ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] unsigned int x2);
+ bool Z3_rcf_lt ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ bool Z3_rcf_gt ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ bool Z3_rcf_le ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ bool Z3_rcf_ge ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ bool Z3_rcf_eq ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ bool Z3_rcf_neq ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] Z3_rcf_num x2);
+ Z3_string Z3_rcf_num_to_string ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] bool x2, [in] bool x3);
+ Z3_string Z3_rcf_num_to_decimal_string ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] unsigned int x2);
+ void Z3_rcf_get_numerator_denominator ([in] Z3_context x0, [in] Z3_rcf_num x1, [out] Z3_rcf_num * x2, [out] Z3_rcf_num * x3);
+ bool Z3_rcf_is_rational ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ bool Z3_rcf_is_algebraic ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ bool Z3_rcf_is_infinitesimal ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ bool Z3_rcf_is_transcendental ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ unsigned int Z3_rcf_extension_index ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ Z3_symbol Z3_rcf_transcendental_name ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ Z3_symbol Z3_rcf_infinitesimal_name ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ unsigned int Z3_rcf_num_coefficients ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ Z3_rcf_num Z3_rcf_coefficient ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] unsigned int x2);
+ int Z3_rcf_interval ([in] Z3_context x0, [in] Z3_rcf_num x1, [out] bool * x2, [out] bool * x3, [out] Z3_rcf_num_opt * x4, [out] bool * x5, [out] bool * x6, [out] Z3_rcf_num_opt * x7);
+ unsigned int Z3_rcf_num_sign_conditions ([in] Z3_context x0, [in] Z3_rcf_num x1);
+ int Z3_rcf_sign_condition_sign ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] unsigned int x2);
+ unsigned int Z3_rcf_num_sign_condition_coefficients ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] unsigned int x2);
+ Z3_rcf_num Z3_rcf_sign_condition_coefficient ([in] Z3_context x0, [in] Z3_rcf_num x1, [in] unsigned int x2, [in] unsigned int x3);
+ Z3_fixedpoint Z3_mk_fixedpoint ([in] Z3_context x0);
+ void Z3_fixedpoint_add_rule ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_ast x2, [in] Z3_symbol x3);
+ void Z3_fixedpoint_add_fact ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_func_decl x2, [in] unsigned int x3, [in,size_is(x3)] unsigned int const * x4);
+ void Z3_fixedpoint_assert ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_ast x2);
+ Z3_lbool Z3_fixedpoint_query ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_ast x2);
+ Z3_lbool Z3_fixedpoint_query_relations ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] unsigned int x2, [in,size_is(x2)] Z3_func_decl const * x3);
+ Z3_ast Z3_fixedpoint_get_answer ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ Z3_string Z3_fixedpoint_get_reason_unknown ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ void Z3_fixedpoint_update_rule ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_ast x2, [in] Z3_symbol x3);
+ unsigned int Z3_fixedpoint_get_num_levels ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_func_decl x2);
+ Z3_ast Z3_fixedpoint_get_cover_delta ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] int x2, [in] Z3_func_decl x3);
+ void Z3_fixedpoint_add_cover ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] int x2, [in] Z3_func_decl x3, [in] Z3_ast x4);
+ Z3_stats Z3_fixedpoint_get_statistics ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ void Z3_fixedpoint_register_relation ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_func_decl x2);
+ void Z3_fixedpoint_set_predicate_representation ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_func_decl x2, [in] unsigned int x3, [in,size_is(x3)] Z3_symbol const * x4);
+ Z3_ast_vector Z3_fixedpoint_get_rules ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ Z3_ast_vector Z3_fixedpoint_get_assertions ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ void Z3_fixedpoint_set_params ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_params x2);
+ Z3_string Z3_fixedpoint_get_help ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ Z3_param_descrs Z3_fixedpoint_get_param_descrs ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ Z3_string Z3_fixedpoint_to_string ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_ast_vector Z3_fixedpoint_from_string ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_string x2);
+ Z3_ast_vector Z3_fixedpoint_from_file ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_string x2);
+ Z3_optimize Z3_mk_optimize ([in] Z3_context x0);
+ void Z3_optimize_assert ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_ast x2);
+ void Z3_optimize_assert_and_track ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ unsigned int Z3_optimize_assert_soft ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_ast x2, [in] Z3_string x3, [in] Z3_symbol_opt x4);
+ unsigned int Z3_optimize_maximize ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_ast x2);
+ unsigned int Z3_optimize_minimize ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_ast x2);
+ void Z3_optimize_push ([in] Z3_context x0, [in] Z3_optimize x1);
+ void Z3_optimize_pop ([in] Z3_context x0, [in] Z3_optimize x1);
+ void Z3_optimize_set_initial_value ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_lbool Z3_optimize_check ([in] Z3_context x0, [in] Z3_optimize x1, [in] unsigned int x2, [in,size_is(x2)] Z3_ast const * x3);
+ Z3_string Z3_optimize_get_reason_unknown ([in] Z3_context x0, [in] Z3_optimize x1);
+ Z3_model Z3_optimize_get_model ([in] Z3_context x0, [in] Z3_optimize x1);
+ Z3_ast_vector Z3_optimize_get_unsat_core ([in] Z3_context x0, [in] Z3_optimize x1);
+ void Z3_optimize_set_params ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_params x2);
+ Z3_param_descrs Z3_optimize_get_param_descrs ([in] Z3_context x0, [in] Z3_optimize x1);
+ Z3_ast Z3_optimize_get_lower ([in] Z3_context x0, [in] Z3_optimize x1, [in] unsigned int x2);
+ Z3_ast Z3_optimize_get_upper ([in] Z3_context x0, [in] Z3_optimize x1, [in] unsigned int x2);
+ Z3_ast_vector Z3_optimize_get_lower_as_vector ([in] Z3_context x0, [in] Z3_optimize x1, [in] unsigned int x2);
+ Z3_ast_vector Z3_optimize_get_upper_as_vector ([in] Z3_context x0, [in] Z3_optimize x1, [in] unsigned int x2);
+ Z3_string Z3_optimize_to_string ([in] Z3_context x0, [in] Z3_optimize x1);
+ void Z3_optimize_from_string ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_string x2);
+ void Z3_optimize_from_file ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_string x2);
+ Z3_string Z3_optimize_get_help ([in] Z3_context x0, [in] Z3_optimize x1);
+ Z3_stats Z3_optimize_get_statistics ([in] Z3_context x0, [in] Z3_optimize x1);
+ Z3_ast_vector Z3_optimize_get_assertions ([in] Z3_context x0, [in] Z3_optimize x1);
+ Z3_ast_vector Z3_optimize_get_objectives ([in] Z3_context x0, [in] Z3_optimize x1);
+ Z3_optimize Z3_optimize_translate ([in] Z3_context x0, [in] Z3_optimize x1, [in] Z3_context x2);
+ Z3_sort Z3_mk_fpa_rounding_mode_sort ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_round_nearest_ties_to_even ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_rne ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_round_nearest_ties_to_away ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_rna ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_round_toward_positive ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_rtp ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_round_toward_negative ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_rtn ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_round_toward_zero ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_rtz ([in] Z3_context x0);
+ Z3_sort Z3_mk_fpa_sort ([in] Z3_context x0, [in] unsigned int x1, [in] unsigned int x2);
+ Z3_sort Z3_mk_fpa_sort_half ([in] Z3_context x0);
+ Z3_sort Z3_mk_fpa_sort_16 ([in] Z3_context x0);
+ Z3_sort Z3_mk_fpa_sort_single ([in] Z3_context x0);
+ Z3_sort Z3_mk_fpa_sort_32 ([in] Z3_context x0);
+ Z3_sort Z3_mk_fpa_sort_double ([in] Z3_context x0);
+ Z3_sort Z3_mk_fpa_sort_64 ([in] Z3_context x0);
+ Z3_sort Z3_mk_fpa_sort_quadruple ([in] Z3_context x0);
+ Z3_sort Z3_mk_fpa_sort_128 ([in] Z3_context x0);
+ Z3_ast Z3_mk_fpa_nan ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_fpa_inf ([in] Z3_context x0, [in] Z3_sort x1, [in] bool x2);
+ Z3_ast Z3_mk_fpa_zero ([in] Z3_context x0, [in] Z3_sort x1, [in] bool x2);
+ Z3_ast Z3_mk_fpa_fp ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_fpa_numeral_float ([in] Z3_context x0, [in] float x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_fpa_numeral_double ([in] Z3_context x0, [in] double x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_fpa_numeral_int ([in] Z3_context x0, [in] int x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_fpa_numeral_int_uint ([in] Z3_context x0, [in] bool x1, [in] int x2, [in] unsigned int x3, [in] Z3_sort x4);
+ Z3_ast Z3_mk_fpa_numeral_int64_uint64 ([in] Z3_context x0, [in] bool x1, [in] __int64 x2, [in] unsigned __int64 x3, [in] Z3_sort x4);
+ Z3_ast Z3_mk_fpa_abs ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_neg ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_add ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_fpa_sub ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_fpa_mul ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_fpa_div ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
+ Z3_ast Z3_mk_fpa_fma ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3, [in] Z3_ast x4);
+ Z3_ast Z3_mk_fpa_sqrt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_rem ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_round_to_integral ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_min ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_max ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_leq ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_lt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_geq ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_gt ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_eq ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_fpa_is_normal ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_is_subnormal ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_is_zero ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_is_infinite ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_is_nan ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_is_negative ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_is_positive ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_to_fp_bv ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_sort x2);
+ Z3_ast Z3_mk_fpa_to_fp_float ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_sort x3);
+ Z3_ast Z3_mk_fpa_to_fp_real ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_sort x3);
+ Z3_ast Z3_mk_fpa_to_fp_signed ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_sort x3);
+ Z3_ast Z3_mk_fpa_to_fp_unsigned ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_sort x3);
+ Z3_ast Z3_mk_fpa_to_ubv ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] unsigned int x3);
+ Z3_ast Z3_mk_fpa_to_sbv ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] unsigned int x3);
+ Z3_ast Z3_mk_fpa_to_real ([in] Z3_context x0, [in] Z3_ast x1);
+ unsigned int Z3_fpa_get_ebits ([in] Z3_context x0, [in] Z3_sort x1);
+ unsigned int Z3_fpa_get_sbits ([in] Z3_context x0, [in] Z3_sort x1);
+ bool Z3_fpa_is_numeral ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_fpa_is_numeral_nan ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_fpa_is_numeral_inf ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_fpa_is_numeral_zero ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_fpa_is_numeral_normal ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_fpa_is_numeral_subnormal ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_fpa_is_numeral_positive ([in] Z3_context x0, [in] Z3_ast x1);
+ bool Z3_fpa_is_numeral_negative ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_fpa_get_numeral_sign_bv ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_fpa_get_numeral_significand_bv ([in] Z3_context x0, [in] Z3_ast x1);
+ void Z3_fpa_get_numeral_sign ([in] Z3_context x0, [in] Z3_ast x1, [out] bool * x2);
+ Z3_string Z3_fpa_get_numeral_significand_string ([in] Z3_context x0, [in] Z3_ast x1);
+ void Z3_fpa_get_numeral_significand_uint64 ([in] Z3_context x0, [in] Z3_ast x1, [out] unsigned __int64 * x2);
+ Z3_string Z3_fpa_get_numeral_exponent_string ([in] Z3_context x0, [in] Z3_ast x1, [in] bool x2);
+ void Z3_fpa_get_numeral_exponent_int64 ([in] Z3_context x0, [in] Z3_ast x1, [out] __int64 * x2, [in] bool x3);
+ Z3_ast Z3_fpa_get_numeral_exponent_bv ([in] Z3_context x0, [in] Z3_ast x1, [in] bool x2);
+ Z3_ast Z3_mk_fpa_to_ieee_bv ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_fpa_to_fp_int_real ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3, [in] Z3_sort x4);
+ Z3_lbool Z3_fixedpoint_query_from_lvl ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_ast x2, [in] unsigned int x3);
+ Z3_ast Z3_fixedpoint_get_ground_sat_answer ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ Z3_ast_vector Z3_fixedpoint_get_rules_along_trace ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ Z3_symbol Z3_fixedpoint_get_rule_names_along_trace ([in] Z3_context x0, [in] Z3_fixedpoint x1);
+ void Z3_fixedpoint_add_invariant ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_func_decl x2, [in] Z3_ast x3);
+ Z3_ast Z3_fixedpoint_get_reachable ([in] Z3_context x0, [in] Z3_fixedpoint x1, [in] Z3_func_decl x2);
+ Z3_ast Z3_qe_model_project ([in] Z3_context x0, [in] Z3_model x1, [in] unsigned int x2, [in,size_is(x2)] Z3_app const * x3, [in] Z3_ast x4);
+ Z3_ast Z3_qe_model_project_skolem ([in] Z3_context x0, [in] Z3_model x1, [in] unsigned int x2, [in,size_is(x2)] Z3_app const * x3, [in] Z3_ast x4, [in] Z3_ast_map x5);
+ Z3_ast Z3_qe_model_project_with_witness ([in] Z3_context x0, [in] Z3_model x1, [in] unsigned int x2, [in,size_is(x2)] Z3_app const * x3, [in] Z3_ast x4, [in] Z3_ast_map x5);
+ Z3_ast Z3_model_extrapolate ([in] Z3_context x0, [in] Z3_model x1, [in] Z3_ast x2);
+ Z3_ast Z3_qe_lite ([in] Z3_context x0, [in] Z3_ast_vector x1, [in] Z3_ast x2);
+
+[length_is(*length)] const char *
+Z3_get_lstring([in] Z3_context c, [in] Z3_ast s, [out] unsigned int * length);
+
+
+unsigned int
+Z3_rcf_mk_roots(
+  [in] Z3_context c,
+  [in] unsigned int n,
+  [in, size_is(n)] Z3_rcf_num const a[],
+  [out, size_is(n), length_is(_return)] Z3_rcf_num roots[]);
+
+quote(mlmli,{|
+(** Raised when Z3 detects an error. [Fatal] exceptions are fatal: Z3 may be
+    left in an inconsistent internal state. [Fatal] exceptions should not be
+    caught except to perform minimal cleanup and exit. It is NOT safe to call
+    any Z3 function after a [Fatal] exception has been raised. *)
+exception Fatal of string
+  [@warn_on_literal_pattern]
+|});
+
+quote(ml,{|
+let () = Callback.register_exception "Z3.Fatal" (Fatal "")
+|});
+
+quote(c,{|
+static void error_handler(Z3_context c, Z3_error_code e)
+{
+  caml_raise_with_string(
+    *caml_named_value("Z3.Fatal"),
+    Z3_get_error_msg(c, e));
+}
+|});
+
+
+[hidden] Z3_context Z3_mk_context_rc ([in] Z3_config x0) quote(call, {|
+  _res = Z3_mk_context_rc(x0);
+  Z3_set_error_handler(_res, error_handler);
+|});
+
+quote(mli,{|
+val mk_context : (string * string) list -> context
+(** Create a context configured using the given param-value list. Each
+    param-value binding is interpreted by [Z3_set_param_value]. The returned
+    context is created by [Z3_mk_context_rc], but all reference-counts are
+    automatically maintained. The memory for the [Z3_context] itself is
+    never released. *)
+|});
+
+quote(ml,{|
+let mk_context key_val_list =
+  let cfg = mk_config() in
+  List.iter (fun (k,v) -> set_param_value cfg k v) key_val_list ;
+  let ctx = mk_context_rc cfg in
+  del_config cfg ;
+  ctx
+|});
+
+quote(mli,{|
+val solver_get_levels : context -> solver -> ast_vector -> int array
+|});
+
+quote(ml,{|
+let solver_get_levels ctx slv lits =
+  solver_get_levels ctx slv lits (ast_vector_size ctx lits)
+|});
+
+quote(mli,{|
+val mk_lstring : context -> string -> ast
+|});
+
+quote(ml,{|
+let mk_lstring ctx str = mk_lstring ctx (String.length str) str
+|});
+
+quote(mlmli,{|
+(** A constructor of a datatype is described by: *)
+type constructor_desc =
+  { constructor_desc: symbol  (** Name of constructor function *)
+  ; recognizer_desc: symbol  (** Name of recognizer function *)
+  ; accessor_descs: (symbol * sort) array
+        (** Names and sorts of fields / accessor functions *) }
+|});
+
+quote(mli,{|
+val mk_datatype :
+  context -> (sort -> symbol * constructor_desc array) -> sort
+(** Construct recursive datatype sort. [mk_datatype ctx body] is [sort], the
+    recursive datatype sort described by [body sort = (name, ctor_descs)]. *)
+
+val mk_polymorphic_datatype :
+     context
+  -> symbol array
+  -> (sort array -> sort -> symbol * constructor_desc array)
+  -> sort array
+  -> sort
+(** Construct recursive polymorphic datatype sort.
+    [mk_polymorphic_datatype ctx param_names body] is [instantiate_datatype]
+    such that for any [param_sorts], [instantiate_datatype param_sorts] is
+    [sort], the polymorphic datatype sort described by
+    [body params_sorts sort = (name, ctor_descs)]. *)
+
+val mk_datatypes :
+     context
+  -> (sort array -> symbol * constructor_desc array) array
+  -> sort array
+(** Construct mutually recursive datatype sorts.
+    [mk_datatypes ctx \[|…; bodyᵢ; …|\]] is [\[|…; sortᵢ; …|\]] where each
+    [sortᵢ] is the recursive datatype sort described by
+    [bodyᵢ \[|…; sortᵢ ;…|\] = (nameᵢ, ctor_descsᵢ)]. *)
+|});
+
+quote(ml,{|
+module Array = struct
+  include Array
+
+  let init n ~f = init n f
+  let iter xs ~f = iter f xs
+  let map xs ~f = map f xs
+  let mapi xs ~f = mapi f xs
+
+  let find_mapi xs ~f =
+    let rec loop f xs i =
+      if i >= Array.length xs then None
+      else
+        match f i xs.(i) with
+        | Some _ as x' -> x'
+        | None -> loop f xs (i + 1)
+    in
+    loop f xs 0
+end
+
+let mk_polymorphic_datatype ctx param_names body =
+  let params = Array.map ~f:(mk_type_variable ctx) param_names in
+  (* uninterpreted "placeholder" sort to track where the recursive datatype
+     sort ends up in the constructor_descs *)
+  let placeholder_sort =
+    mk_uninterpreted_sort ctx
+      (get_decl_name ctx
+         (mk_fresh_func_decl ctx "" [||] (mk_bool_sort ctx)) )
+  in
+  let name, ctor_descs = body params placeholder_sort in
+  let ctors =
+    Array.map ctor_descs
+      ~f:(fun {constructor_desc; recognizer_desc; accessor_descs} ->
+        let field_names = Array.map ~f:fst accessor_descs in
+        let sort_refs = Array.make (Array.length accessor_descs) (-1) in
+        let field_sorts =
+          Array.mapi accessor_descs ~f:(fun i (_, sort_i) ->
+              (* mk_constructor receives the recursive occurrences of the
+                 datatype sort being defined separately from the other field
+                 sorts. So if the sort of a field is the placeholder sort,
+                 then record its index (0) in sort_refs and indicate the
+                 field's sort is recursive using None. *)
+              if is_eq_sort ctx sort_i placeholder_sort then (
+                sort_refs.(i) <- 0 ;
+                None )
+              else Some sort_i )
+        in
+        mk_constructor ctx constructor_desc recognizer_desc field_names
+          field_sorts sort_refs )
+  in
+  let _poly_sort = mk_polymorphic_datatype ctx name params ctors in
+  Array.iter ~f:(del_constructor ctx) ctors ;
+  fun param_sorts -> mk_datatype_sort ctx name param_sorts
+
+let mk_datatype ctx body =
+  mk_polymorphic_datatype ctx [||] (fun _ -> body) [||]
+
+let mk_datatypes ctx bodies =
+  (* uninterpreted "placeholder" sorts to track where the recursive datatype
+     sorts end up in the constructor_descs *)
+  let placeholder_sorts =
+    Array.init (Array.length bodies) ~f:(fun _ ->
+        mk_uninterpreted_sort ctx
+          (get_decl_name ctx
+             (mk_fresh_func_decl ctx "" [||] (mk_bool_sort ctx)) ) )
+  in
+  let dt_descs = Array.map ~f:(fun body -> body placeholder_sorts) bodies in
+  let names = Array.map ~f:fst dt_descs in
+  let ctorss =
+    Array.map dt_descs ~f:(fun (_, ctor_descs) ->
+        Array.map ctor_descs
+          ~f:(fun {constructor_desc; recognizer_desc; accessor_descs} ->
+            let field_names = Array.map ~f:fst accessor_descs in
+            let sort_refs = Array.make (Array.length accessor_descs) (-1) in
+            let field_sorts =
+              Array.mapi accessor_descs ~f:(fun i (_, sort_i) ->
+                  (* mk_constructor needs the recursive occurrences of the
+                     datatype sorts being defined to be passed separately
+                     from the other field sorts. So if the sort of a field
+                     is one of the placeholder sorts, then record its index
+                     in sort_refs and indicate the field's sort is recursive
+                     using None. *)
+                  match
+                    Array.find_mapi placeholder_sorts ~f:(fun j sort0_j ->
+                        if is_eq_sort ctx sort_i sort0_j then Some j
+                        else None )
+                  with
+                  | Some j ->
+                      sort_refs.(i) <- j ;
+                      None
+                  | None -> Some sort_i )
+            in
+            mk_constructor ctx constructor_desc recognizer_desc field_names
+              field_sorts sort_refs ) )
+  in
+  let constructor_lists = Array.map ~f:(mk_constructor_list ctx) ctorss in
+  let sorts = mk_datatypes ctx names constructor_lists in
+  Array.iter ~f:(del_constructor_list ctx) constructor_lists ;
+  Array.iter ~f:(Array.iter ~f:(del_constructor ctx)) ctorss ;
+  sorts
+|});
+
+quote(mlmli,{|
+external solver_propagate_init :
+     push:(context -> solver_callback -> 'state -> unit)
+  -> pop:(context -> solver_callback -> 'state -> int -> unit)
+  -> fresh:(context -> 'state -> new_context:context -> 'state)
+  -> ?fixed:
+       (   context
+        -> solver_callback
+        -> 'state
+        -> expr:ast
+        -> value:ast
+        -> unit )
+  -> ?final:(context -> solver_callback -> 'state -> unit)
+  -> ?eq:(context -> solver_callback -> 'state -> ast -> ast -> unit)
+  -> ?diseq:(context -> solver_callback -> 'state -> ast -> ast -> unit)
+  -> ?created:(context -> solver_callback -> 'state -> ast -> unit)
+  -> ?decide:
+       (context -> solver_callback -> 'state -> ast -> int -> bool -> unit)
+  -> ?on_binding:
+       (context -> solver_callback -> 'state -> ast -> ast -> bool)
+  -> context
+  -> solver
+  -> 'state
+  -> unit
+  = "camlidl_z3_Z3_solver_propagate_init_bytecode" "camlidl_z3_Z3_solver_propagate_init"
+(** Note that the bindings ensure callbacks are called with the correct
+    [context]s, but [fresh] still receives both old and new [context]s in
+    case the propagator-specific ['state] contains some [Z3] objects, which
+    will need to be recreated in the new context, perhaps using
+    [Z3.translate]. *)
+|});
+
+quote(c,{|
+/* Convenience extensions of caml/callback.h */
+
+value caml_callback4(
+  value closure, value arg1, value arg2, value arg3, value arg4)
+{
+  value args[] = {arg1, arg2, arg3, arg4};
+  return caml_callbackN(closure, 4, args);
+}
+
+value caml_callback5(
+  value closure, value arg1, value arg2, value arg3, value arg4, value arg5)
+{
+  value args[] = {arg1, arg2, arg3, arg4, arg5};
+  return caml_callbackN(closure, 5, args);
+}
+
+value caml_callback6(
+  value closure,
+  value arg1, value arg2, value arg3, value arg4, value arg5, value arg6)
+{
+  value args[] = {arg1, arg2, arg3, arg4, arg5, arg6};
+  return caml_callbackN(closure, 6, args);
+}
+
+
+/* The propagator context consists of the Z3 context to which the user
+   callbacks should be given access, the user propagator specific state, and
+   the user propagator callbacks. The context and state are initialized by
+   Z3.solver_propagate_init and then updated by the fresh_cb. */
+typedef struct _propagator_context {
+  value context;
+  value state;
+  value push;
+  value pop;
+  value fresh;
+  /* callbacks below are optional, represented as either None or a closure */
+  value fixed;
+  value final;
+  value eq;
+  value diseq;
+  value created;
+  value decide;
+  value on_binding;
+} propagator_context;
+
+/* Create a new propagator_context based on the argument propagator_context
+   with updated context and state. */
+static propagator_context* propagator_context_with(
+  value context,
+  value state,
+  propagator_context* px0)
+{
+  propagator_context* px = caml_stat_alloc(sizeof(propagator_context));
+
+  px->context = context;
+  px->state = state;
+  px->push = px0->push;
+  px->pop = px0->pop;
+  px->fresh = px0->fresh;
+  px->fixed = px0->fixed;
+  px->final = px0->final;
+  px->eq = px0->eq;
+  px->diseq = px0->diseq;
+  px->created = px0->created;
+  px->decide = px0->decide;
+  px->on_binding = px0->on_binding;
+
+  caml_register_generational_global_root(&px->context);
+  caml_register_generational_global_root(&px->state);
+  caml_register_generational_global_root(&px->push);
+  caml_register_generational_global_root(&px->pop);
+  caml_register_generational_global_root(&px->fresh);
+  if (!Is_none(px->fixed))
+    caml_register_generational_global_root(&px->fixed);
+  if (!Is_none(px->final))
+    caml_register_generational_global_root(&px->final);
+  if (!Is_none(px->eq))
+    caml_register_generational_global_root(&px->eq);
+  if (!Is_none(px->diseq))
+    caml_register_generational_global_root(&px->diseq);
+  if (!Is_none(px->created))
+    caml_register_generational_global_root(&px->created);
+  if (!Is_none(px->decide))
+    caml_register_generational_global_root(&px->decide);
+  if (!Is_none(px->on_binding))
+    caml_register_generational_global_root(&px->on_binding);
+  
+  return px;
+}
+
+static void push_cb(
+  void* px0,
+  Z3_solver_callback slv)
+{
+  propagator_context* px = (propagator_context*) px0;
+  caml_callback3(
+    px->push,
+    px->context,
+    c2ml_z3_solver_callback(&slv),
+    px->state);
+}
+
+static void pop_cb(
+  void* px0,
+  Z3_solver_callback slv,
+  unsigned int num_scopes)
+{
+  propagator_context* px = (propagator_context*) px0;
+  caml_callback4(
+    px->pop,
+    px->context,
+    c2ml_z3_solver_callback(&slv),
+    px->state,
+    Val_int(num_scopes));
+}
+
+static void* fresh_cb(
+  void* px0,
+  Z3_context new_ctx)
+{
+  CAMLparam0 ();
+  CAMLlocal1 (new_context);
+  new_context = c2ml_z3_context(&new_ctx);
+  propagator_context* px = (propagator_context*) px0;
+  value new_state =
+    caml_callback3(
+      px->fresh,
+      px->context,
+      px->state,
+      new_context);
+  propagator_context* new_px =
+    propagator_context_with(new_context, new_state, px);
+  CAMLreturnT (void*, new_px);
+}
+
+static void fixed_cb(
+  void* px0,
+  Z3_solver_callback slv,
+  Z3_ast ast1,
+  Z3_ast ast2)
+{
+  CAMLparam0 ();
+  CAMLlocal1 (vast1);
+  vast1 = c2ml_z3_ast(&ast1);
+  value vast2;
+  vast2 = c2ml_z3_ast(&ast2);
+  propagator_context* px = (propagator_context*) px0;
+  caml_callback5(
+    px->fixed,
+    px->context,
+    c2ml_z3_solver_callback(&slv),
+    px->state,
+    vast1,
+    vast2);
+  CAMLreturn0;
+}
+
+static void final_cb(
+  void* px0,
+  Z3_solver_callback slv)
+{
+  propagator_context* px = (propagator_context*) px0;
+  caml_callback3(
+    px->final,
+    px->context,
+    c2ml_z3_solver_callback(&slv),
+    px->state);
+}
+
+static void eq_cb(
+  void* px0,
+  Z3_solver_callback slv,
+  Z3_ast ast1,
+  Z3_ast ast2)
+{
+  CAMLparam0 ();
+  CAMLlocal1 (vast1);
+  vast1 = c2ml_z3_ast(&ast1);
+  value vast2;
+  vast2 = c2ml_z3_ast(&ast2);
+  propagator_context* px = (propagator_context*) px0;
+  caml_callback5(
+    px->eq,
+    px->context,
+    c2ml_z3_solver_callback(&slv),
+    px->state,
+    vast1,
+    vast2);
+  CAMLreturn0;
+}
+
+static void diseq_cb(
+  void* px0,
+  Z3_solver_callback slv,
+  Z3_ast ast1,
+  Z3_ast ast2)
+{
+  CAMLparam0 ();
+  CAMLlocal1 (vast1);
+  vast1 = c2ml_z3_ast(&ast1);
+  value vast2;
+  vast2 = c2ml_z3_ast(&ast2);
+  propagator_context* px = (propagator_context*) px0;
+  caml_callback5(
+    px->diseq,
+    px->context,
+    c2ml_z3_solver_callback(&slv),
+    px->state,
+    vast1,
+    vast2);
+  CAMLreturn0;
+}
+
+static void created_cb(
+  void* px0,
+  Z3_solver_callback slv,
+  Z3_ast ast)
+{
+  value vast = c2ml_z3_ast(&ast);
+  propagator_context* px = (propagator_context*) px0;
+  caml_callback4(
+    px->created,
+    px->context,
+    c2ml_z3_solver_callback(&slv),
+    px->state,
+    vast);
+}
+
+static void decide_cb(
+  void* px0,
+  Z3_solver_callback slv,
+  Z3_ast ast,
+  unsigned int idx,
+  bool phase)
+{
+  value vast = c2ml_z3_ast(&ast);
+  propagator_context* px = (propagator_context*) px0;
+  caml_callback6(
+    px->decide,
+    px->context,
+    c2ml_z3_solver_callback(&slv),
+    px->state,
+    vast,
+    Val_int(idx),
+    Val_bool(phase));
+}
+
+static bool on_binding_cb(
+  void* px0,
+  Z3_solver_callback slv,
+  Z3_ast ast1,
+  Z3_ast ast2)
+{
+  CAMLparam0 ();
+  CAMLlocal2 (vast1, vast2);
+  vast1 = c2ml_z3_ast(&ast1);
+  vast2 = c2ml_z3_ast(&ast2);
+  propagator_context* px = (propagator_context*) px0;
+  value vres =
+    caml_callback5(
+      px->on_binding,
+      px->context,
+      c2ml_z3_solver_callback(&slv),
+      px->state,
+      vast1,
+      vast2);
+  bool res;
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_bool(vres, &res, _ctx);
+  CAMLreturnT (bool, res);
+}
+
+static value unbox_option(value opt)
+{
+  return (Is_some(opt) ? Some_val(opt) : Val_none);
+}
+
+value camlidl_z3_Z3_solver_propagate_init(
+  value push,
+  value pop,
+  value fresh,
+  value fixed,
+  value final,
+  value eq,
+  value diseq,
+  value created,
+  value decide,
+  value on_binding,
+  value context,
+  value solver,
+  value state)
+{
+  fixed = unbox_option(fixed);
+  final = unbox_option(final);
+  eq = unbox_option(eq);
+  diseq = unbox_option(diseq);
+  created = unbox_option(created);
+  decide = unbox_option(decide);
+  on_binding = unbox_option(on_binding);
+  propagator_context px0 =
+    { context, state, push, pop, fresh,
+      fixed, final, eq, diseq, created, decide, on_binding };
+  propagator_context* px = propagator_context_with(context, state, &px0);
+
+  Z3_context ctx;
+  ml2c_z3_context(px->context, &ctx);
+  Z3_solver slv;
+  ml2c_z3_solver(solver, &slv);
+  Z3_solver_propagate_init(ctx, slv, px, push_cb, pop_cb, fresh_cb);
+  if (!Is_none(fixed)) Z3_solver_propagate_fixed(ctx, slv, fixed_cb);
+  if (!Is_none(final)) Z3_solver_propagate_final(ctx, slv, final_cb);
+  if (!Is_none(eq)) Z3_solver_propagate_eq(ctx, slv, eq_cb);
+  if (!Is_none(diseq)) Z3_solver_propagate_diseq(ctx, slv, diseq_cb);
+  if (!Is_none(created)) Z3_solver_propagate_created(ctx, slv, created_cb);
+  if (!Is_none(decide)) Z3_solver_propagate_decide(ctx, slv, decide_cb);
+  if (!Is_none(on_binding))
+    Z3_solver_propagate_on_binding(ctx, slv, on_binding_cb);
+
+  return Val_unit;
+}
+
+value camlidl_z3_Z3_solver_propagate_init_bytecode(value* argv, int argn)
+{
+  return
+    camlidl_z3_Z3_solver_propagate_init(
+      argv[0], argv[1], argv[2], argv[3], argv[4], argv[5], argv[6],
+      argv[7], argv[8], argv[9], argv[10], argv[11], argv[12]);
+}
+|});
+

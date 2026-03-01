@@ -20,6 +20,7 @@
    (bash "opam var conf-z3:includedir | tr -d '\\n'"))))
 
 (rule
+ (mode promote)
  (targets z3.idl)
  (deps gen_z3_idl.ml z3_include_dir.txt)
  (action
@@ -28,6 +29,7 @@
    (run ocaml ./gen_z3_idl.ml %{read:z3_include_dir.txt}/z3.h))))
 
 (rule
+ (mode promote)
  (targets z3.ml z3.mli z3_stubs.c)
  (deps z3.idl)
  (action
