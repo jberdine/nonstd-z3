@@ -59,6 +59,8 @@ and sort_kind =
   | RE_SORT
   | CHAR_SORT
   | TYPE_VAR
+  | FINITE_FIELD_SORT
+  | COMPLEX_SORT
   | UNKNOWN_SORT
 and ast_kind =
   | NUMERAL_AST
@@ -100,6 +102,9 @@ and decl_kind =
   | OP_IS_INT
   | OP_POWER
   | OP_ABS
+  | OP_COMPLEX
+  | OP_REAL_PART
+  | OP_IMAG_PART
   | OP_STORE
   | OP_SELECT
   | OP_CONST_ARRAY
@@ -173,6 +178,7 @@ and decl_kind =
   | OP_BSREM_I
   | OP_BUREM_I
   | OP_BSMOD_I
+  | OP_MKBV
   | OP_PR_UNDEF
   | OP_PR_TRUE
   | OP_PR_ASSERTED
@@ -215,6 +221,8 @@ and decl_kind =
   | OP_PR_MODUS_PONENS_OEQ
   | OP_PR_TH_LEMMA
   | OP_PR_HYPER_RESOLVE
+  | OP_PR_TH_ASSUMPTION_ADD
+  | OP_PR_TH_LEMMA_ADD
   | OP_RA_STORE
   | OP_RA_EMPTY
   | OP_RA_IS_EMPTY
@@ -252,6 +260,7 @@ and decl_kind =
   | OP_SEQ_MAPI
   | OP_SEQ_FOLDL
   | OP_SEQ_FOLDLI
+  | OP_SEQ_POWER
   | OP_STR_TO_INT
   | OP_INT_TO_STR
   | OP_UBV_TO_STR
@@ -345,9 +354,27 @@ and decl_kind =
   | OP_FPA_TO_IEEE_BV
   | OP_FPA_BVWRAP
   | OP_FPA_BV2RM
+  | OP_FINITE_SET_EMPTY
+  | OP_FINITE_SET_SINGLETON
+  | OP_FINITE_SET_UNION
+  | OP_FINITE_SET_INTERSECT
+  | OP_FINITE_SET_DIFFERENCE
+  | OP_FINITE_SET_IN
+  | OP_FINITE_SET_SIZE
+  | OP_FINITE_SET_SUBSET
+  | OP_FINITE_SET_MAP
+  | OP_FINITE_SET_FILTER
+  | OP_FINITE_SET_RANGE
+  | OP_FINITE_SET_EXT
+  | OP_FINITE_SET_MAP_INVERSE
   | OP_INTERNAL
   | OP_RECURSIVE
   | OP_UNINTERPRETED
+  | OP_FF_NUM
+  | OP_FF_ADD
+  | OP_FF_MUL
+  | OP_FF_NEG
+  | OP_FF_BITSUM
 and param_kind =
   | PK_UINT
   | PK_BOOL
@@ -534,11 +561,41 @@ external mk_int_sort : context -> sort
 external mk_real_sort : context -> sort
 	= "camlidl_z3_Z3_mk_real_sort"
 
+external mk_complex_sort : context -> sort
+	= "camlidl_z3_Z3_mk_complex_sort"
+
+external mk_complex : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_complex"
+
+external mk_real_part : context -> ast -> ast
+	= "camlidl_z3_Z3_mk_real_part"
+
+external mk_imag_part : context -> ast -> ast
+	= "camlidl_z3_Z3_mk_imag_part"
+
 external mk_bv_sort : context -> int -> sort
 	= "camlidl_z3_Z3_mk_bv_sort"
 
 external mk_finite_domain_sort : context -> symbol -> int64 -> sort
 	= "camlidl_z3_Z3_mk_finite_domain_sort"
+
+external mk_finite_field_sort : context -> string -> sort
+	= "camlidl_z3_Z3_mk_finite_field_sort"
+
+external get_finite_field_sort_size : context -> sort -> string
+	= "camlidl_z3_Z3_get_finite_field_sort_size"
+
+external mk_ff_add : context -> ast array -> ast
+	= "camlidl_z3_Z3_mk_ff_add"
+
+external mk_ff_mul : context -> ast array -> ast
+	= "camlidl_z3_Z3_mk_ff_mul"
+
+external mk_ff_neg : context -> ast -> ast
+	= "camlidl_z3_Z3_mk_ff_neg"
+
+external mk_ff_bitsum : context -> ast array -> ast
+	= "camlidl_z3_Z3_mk_ff_bitsum"
 
 external mk_array_sort : context -> sort -> sort -> sort
 	= "camlidl_z3_Z3_mk_array_sort"
@@ -870,6 +927,48 @@ external mk_set_subset : context -> ast -> ast -> ast
 external mk_array_ext : context -> ast -> ast -> ast
 	= "camlidl_z3_Z3_mk_array_ext"
 
+external mk_finite_set_sort : context -> sort -> sort
+	= "camlidl_z3_Z3_mk_finite_set_sort"
+
+external is_finite_set_sort : context -> sort -> bool
+	= "camlidl_z3_Z3_is_finite_set_sort"
+
+external get_finite_set_sort_basis : context -> sort -> sort
+	= "camlidl_z3_Z3_get_finite_set_sort_basis"
+
+external mk_finite_set_empty : context -> sort -> ast
+	= "camlidl_z3_Z3_mk_finite_set_empty"
+
+external mk_finite_set_singleton : context -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_singleton"
+
+external mk_finite_set_union : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_union"
+
+external mk_finite_set_intersect : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_intersect"
+
+external mk_finite_set_difference : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_difference"
+
+external mk_finite_set_member : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_member"
+
+external mk_finite_set_size : context -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_size"
+
+external mk_finite_set_subset : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_subset"
+
+external mk_finite_set_map : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_map"
+
+external mk_finite_set_filter : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_filter"
+
+external mk_finite_set_range : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_finite_set_range"
+
 external mk_numeral : context -> string -> sort -> ast
 	= "camlidl_z3_Z3_mk_numeral"
 
@@ -986,6 +1085,9 @@ external mk_seq_at : context -> ast -> ast -> ast
 
 external mk_seq_nth : context -> ast -> ast -> ast
 	= "camlidl_z3_Z3_mk_seq_nth"
+
+external mk_seq_power : context -> ast -> ast -> ast
+	= "camlidl_z3_Z3_mk_seq_power"
 
 external mk_seq_length : context -> ast -> ast
 	= "camlidl_z3_Z3_mk_seq_length"

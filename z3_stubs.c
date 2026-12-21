@@ -1448,7 +1448,7 @@ value _v1;
   return _v1;
 }
 
-int camlidl_transl_table_z3_enum_4[16] = {
+int camlidl_transl_table_z3_enum_4[18] = {
   Z3_UNINTERPRETED_SORT,
   Z3_BOOL_SORT,
   Z3_INT_SORT,
@@ -1464,6 +1464,8 @@ int camlidl_transl_table_z3_enum_4[16] = {
   Z3_RE_SORT,
   Z3_CHAR_SORT,
   Z3_TYPE_VAR,
+  Z3_FINITE_FIELD_SORT,
+  Z3_COMPLEX_SORT,
   Z3_UNKNOWN_SORT,
 };
 
@@ -1477,7 +1479,7 @@ int camlidl_ml2c_z3_enum_sort_kind(value _v1)
 value camlidl_c2ml_z3_enum_sort_kind(int _c1)
 {
   value _v2;
-  _v2 = camlidl_find_enum(_c1, camlidl_transl_table_z3_enum_4, 16, "enum sort_kind: bad enum sort_kind value");
+  _v2 = camlidl_find_enum(_c1, camlidl_transl_table_z3_enum_4, 18, "enum sort_kind: bad enum sort_kind value");
   return _v2;
 }
 
@@ -1529,7 +1531,7 @@ value _v1;
   return _v1;
 }
 
-int camlidl_transl_table_z3_enum_6[279] = {
+int camlidl_transl_table_z3_enum_6[304] = {
   Z3_OP_TRUE,
   Z3_OP_FALSE,
   Z3_OP_EQ,
@@ -1561,6 +1563,9 @@ int camlidl_transl_table_z3_enum_6[279] = {
   Z3_OP_IS_INT,
   Z3_OP_POWER,
   Z3_OP_ABS,
+  Z3_OP_COMPLEX,
+  Z3_OP_REAL_PART,
+  Z3_OP_IMAG_PART,
   Z3_OP_STORE,
   Z3_OP_SELECT,
   Z3_OP_CONST_ARRAY,
@@ -1634,6 +1639,7 @@ int camlidl_transl_table_z3_enum_6[279] = {
   Z3_OP_BSREM_I,
   Z3_OP_BUREM_I,
   Z3_OP_BSMOD_I,
+  Z3_OP_MKBV,
   Z3_OP_PR_UNDEF,
   Z3_OP_PR_TRUE,
   Z3_OP_PR_ASSERTED,
@@ -1676,6 +1682,8 @@ int camlidl_transl_table_z3_enum_6[279] = {
   Z3_OP_PR_MODUS_PONENS_OEQ,
   Z3_OP_PR_TH_LEMMA,
   Z3_OP_PR_HYPER_RESOLVE,
+  Z3_OP_PR_TH_ASSUMPTION_ADD,
+  Z3_OP_PR_TH_LEMMA_ADD,
   Z3_OP_RA_STORE,
   Z3_OP_RA_EMPTY,
   Z3_OP_RA_IS_EMPTY,
@@ -1713,6 +1721,7 @@ int camlidl_transl_table_z3_enum_6[279] = {
   Z3_OP_SEQ_MAPI,
   Z3_OP_SEQ_FOLDL,
   Z3_OP_SEQ_FOLDLI,
+  Z3_OP_SEQ_POWER,
   Z3_OP_STR_TO_INT,
   Z3_OP_INT_TO_STR,
   Z3_OP_UBV_TO_STR,
@@ -1806,9 +1815,27 @@ int camlidl_transl_table_z3_enum_6[279] = {
   Z3_OP_FPA_TO_IEEE_BV,
   Z3_OP_FPA_BVWRAP,
   Z3_OP_FPA_BV2RM,
+  Z3_OP_FINITE_SET_EMPTY,
+  Z3_OP_FINITE_SET_SINGLETON,
+  Z3_OP_FINITE_SET_UNION,
+  Z3_OP_FINITE_SET_INTERSECT,
+  Z3_OP_FINITE_SET_DIFFERENCE,
+  Z3_OP_FINITE_SET_IN,
+  Z3_OP_FINITE_SET_SIZE,
+  Z3_OP_FINITE_SET_SUBSET,
+  Z3_OP_FINITE_SET_MAP,
+  Z3_OP_FINITE_SET_FILTER,
+  Z3_OP_FINITE_SET_RANGE,
+  Z3_OP_FINITE_SET_EXT,
+  Z3_OP_FINITE_SET_MAP_INVERSE,
   Z3_OP_INTERNAL,
   Z3_OP_RECURSIVE,
   Z3_OP_UNINTERPRETED,
+  Z3_OP_FF_NUM,
+  Z3_OP_FF_ADD,
+  Z3_OP_FF_MUL,
+  Z3_OP_FF_NEG,
+  Z3_OP_FF_BITSUM,
 };
 
 int camlidl_ml2c_z3_enum_decl_kind(value _v1)
@@ -1821,7 +1848,7 @@ int camlidl_ml2c_z3_enum_decl_kind(value _v1)
 value camlidl_c2ml_z3_enum_decl_kind(int _c1)
 {
   value _v2;
-  _v2 = camlidl_find_enum(_c1, camlidl_transl_table_z3_enum_6, 279, "enum decl_kind: bad enum decl_kind value");
+  _v2 = camlidl_find_enum(_c1, camlidl_transl_table_z3_enum_6, 304, "enum decl_kind: bad enum decl_kind value");
   return _v2;
 }
 
@@ -2496,6 +2523,82 @@ value camlidl_z3_Z3_mk_real_sort(
   return _vres;
 }
 
+value camlidl_z3_Z3_mk_complex_sort(
+	value _v_x0)
+{
+  Z3_context x0; /*in*/
+  Z3_sort _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  _res = Z3_mk_complex_sort(x0);
+  _vres = camlidl_c2ml_z3_Z3_sort(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_complex(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_complex(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_real_part(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  _res = Z3_mk_real_part(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_imag_part(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  _res = Z3_mk_imag_part(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
 value camlidl_z3_Z3_mk_bv_sort(
 	value _v_x0,
 	value _v_x1)
@@ -2533,6 +2636,150 @@ value camlidl_z3_Z3_mk_finite_domain_sort(
   x2 = Int64_val(_v_x2);
   _res = Z3_mk_finite_domain_sort(x0, x1, x2);
   _vres = camlidl_c2ml_z3_Z3_sort(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_field_sort(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_string x1; /*in*/
+  Z3_sort _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_string(_v_x1, &x1, _ctx);
+  _res = Z3_mk_finite_field_sort(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_sort(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_get_finite_field_sort_size(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_sort x1; /*in*/
+  Z3_string _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_sort(_v_x1, &x1, _ctx);
+  _res = Z3_get_finite_field_sort_size(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_string(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_ff_add(
+	value _v_x0,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  unsigned int x1; /*in*/
+  Z3_ast *x2; /*in*/
+  Z3_ast _res;
+  mlsize_t _c1;
+  mlsize_t _c2;
+  value _v3;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  _c1 = Wosize_val(_v_x2);
+  x2 = camlidl_malloc(_c1 * sizeof(Z3_ast const ), _ctx);
+  for (_c2 = 0; _c2 < _c1; _c2++) {
+    _v3 = Field(_v_x2, _c2);
+    camlidl_ml2c_z3_Z3_ast(_v3, &x2[_c2], _ctx);
+  }
+  x1 = _c1;
+  _res = Z3_mk_ff_add(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_ff_mul(
+	value _v_x0,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  unsigned int x1; /*in*/
+  Z3_ast *x2; /*in*/
+  Z3_ast _res;
+  mlsize_t _c1;
+  mlsize_t _c2;
+  value _v3;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  _c1 = Wosize_val(_v_x2);
+  x2 = camlidl_malloc(_c1 * sizeof(Z3_ast const ), _ctx);
+  for (_c2 = 0; _c2 < _c1; _c2++) {
+    _v3 = Field(_v_x2, _c2);
+    camlidl_ml2c_z3_Z3_ast(_v3, &x2[_c2], _ctx);
+  }
+  x1 = _c1;
+  _res = Z3_mk_ff_mul(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_ff_neg(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  _res = Z3_mk_ff_neg(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_ff_bitsum(
+	value _v_x0,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  unsigned int x1; /*in*/
+  Z3_ast *x2; /*in*/
+  Z3_ast _res;
+  mlsize_t _c1;
+  mlsize_t _c2;
+  value _v3;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  _c1 = Wosize_val(_v_x2);
+  x2 = camlidl_malloc(_c1 * sizeof(Z3_ast const ), _ctx);
+  for (_c2 = 0; _c2 < _c1; _c2++) {
+    _v3 = Field(_v_x2, _c2);
+    camlidl_ml2c_z3_Z3_ast(_v3, &x2[_c2], _ctx);
+  }
+  x1 = _c1;
+  _res = Z3_mk_ff_bitsum(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
   camlidl_free(_ctx);
   return _vres;
 }
@@ -5409,6 +5656,296 @@ value camlidl_z3_Z3_mk_array_ext(
   return _vres;
 }
 
+value camlidl_z3_Z3_mk_finite_set_sort(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_sort x1; /*in*/
+  Z3_sort _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_sort(_v_x1, &x1, _ctx);
+  _res = Z3_mk_finite_set_sort(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_sort(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_is_finite_set_sort(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_sort x1; /*in*/
+  bool _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_sort(_v_x1, &x1, _ctx);
+  _res = Z3_is_finite_set_sort(x0, x1);
+  _vres = camlidl_c2ml_z3_bool(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_get_finite_set_sort_basis(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_sort x1; /*in*/
+  Z3_sort _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_sort(_v_x1, &x1, _ctx);
+  _res = Z3_get_finite_set_sort_basis(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_sort(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_empty(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_sort x1; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_sort(_v_x1, &x1, _ctx);
+  _res = Z3_mk_finite_set_empty(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_singleton(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  _res = Z3_mk_finite_set_singleton(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_union(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_finite_set_union(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_intersect(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_finite_set_intersect(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_difference(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_finite_set_difference(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_member(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_finite_set_member(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_size(
+	value _v_x0,
+	value _v_x1)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  _res = Z3_mk_finite_set_size(x0, x1);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_subset(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_finite_set_subset(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_map(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_finite_set_map(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_filter(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_finite_set_filter(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_finite_set_range(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_finite_set_range(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
 value camlidl_z3_Z3_mk_numeral(
 	value _v_x0,
 	value _v_x1,
@@ -6273,6 +6810,28 @@ value camlidl_z3_Z3_mk_seq_nth(
   camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
   camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
   _res = Z3_mk_seq_nth(x0, x1, x2);
+  _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
+  camlidl_free(_ctx);
+  return _vres;
+}
+
+value camlidl_z3_Z3_mk_seq_power(
+	value _v_x0,
+	value _v_x1,
+	value _v_x2)
+{
+  Z3_context x0; /*in*/
+  Z3_ast x1; /*in*/
+  Z3_ast x2; /*in*/
+  Z3_ast _res;
+  value _vres;
+
+  struct camlidl_ctx_struct _ctxs = { CAMLIDL_TRANSIENT, NULL };
+  camlidl_ctx _ctx = &_ctxs;
+  camlidl_ml2c_z3_Z3_context(_v_x0, &x0, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x1, &x1, _ctx);
+  camlidl_ml2c_z3_Z3_ast(_v_x2, &x2, _ctx);
+  _res = Z3_mk_seq_power(x0, x1, x2);
   _vres = camlidl_c2ml_z3_Z3_ast(&_res, _ctx);
   camlidl_free(_ctx);
   return _vres;

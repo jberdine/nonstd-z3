@@ -1235,6 +1235,8 @@ Z3_SEQ_SORT,
 Z3_RE_SORT,
 Z3_CHAR_SORT,
 Z3_TYPE_VAR,
+Z3_FINITE_FIELD_SORT,
+Z3_COMPLEX_SORT,
 Z3_UNKNOWN_SORT = 1000
 } Z3_sort_kind;
 
@@ -1284,6 +1286,9 @@ Z3_OP_TO_INT,
 Z3_OP_IS_INT,
 Z3_OP_POWER,
 Z3_OP_ABS,
+Z3_OP_COMPLEX,
+Z3_OP_REAL_PART,
+Z3_OP_IMAG_PART,
 
 // Arrays & Sets
 Z3_OP_STORE = 0x300,
@@ -1372,6 +1377,7 @@ Z3_OP_BUDIV_I,
 Z3_OP_BSREM_I,
 Z3_OP_BUREM_I,
 Z3_OP_BSMOD_I,
+Z3_OP_MKBV,
 
 // Proofs
 Z3_OP_PR_UNDEF = 0x500,
@@ -1416,6 +1422,8 @@ Z3_OP_PR_SKOLEMIZE,
 Z3_OP_PR_MODUS_PONENS_OEQ,
 Z3_OP_PR_TH_LEMMA,
 Z3_OP_PR_HYPER_RESOLVE,
+Z3_OP_PR_TH_ASSUMPTION_ADD,
+Z3_OP_PR_TH_LEMMA_ADD,
 
 // Relational algebra
 Z3_OP_RA_STORE = 0x600,
@@ -1457,6 +1465,7 @@ Z3_OP_SEQ_MAP,
 Z3_OP_SEQ_MAPI,
 Z3_OP_SEQ_FOLDL,
 Z3_OP_SEQ_FOLDLI,
+Z3_OP_SEQ_POWER,
 
 // strings
 Z3_OP_STR_TO_INT,
@@ -1574,10 +1583,31 @@ Z3_OP_FPA_TO_IEEE_BV,
 Z3_OP_FPA_BVWRAP,
 Z3_OP_FPA_BV2RM,
 
+// Finite Sets
+Z3_OP_FINITE_SET_EMPTY = 0xc000,
+Z3_OP_FINITE_SET_SINGLETON,
+Z3_OP_FINITE_SET_UNION,
+Z3_OP_FINITE_SET_INTERSECT,
+Z3_OP_FINITE_SET_DIFFERENCE,
+Z3_OP_FINITE_SET_IN,
+Z3_OP_FINITE_SET_SIZE,
+Z3_OP_FINITE_SET_SUBSET,
+Z3_OP_FINITE_SET_MAP,
+Z3_OP_FINITE_SET_FILTER,
+Z3_OP_FINITE_SET_RANGE,
+Z3_OP_FINITE_SET_EXT,
+Z3_OP_FINITE_SET_MAP_INVERSE,
+
 Z3_OP_INTERNAL,
 Z3_OP_RECURSIVE,
 
-Z3_OP_UNINTERPRETED
+Z3_OP_UNINTERPRETED,
+
+Z3_OP_FF_NUM = 0xd000,
+Z3_OP_FF_ADD,
+Z3_OP_FF_MUL,
+Z3_OP_FF_NEG,
+Z3_OP_FF_BITSUM
 } Z3_decl_kind;
 
 typedef enum param_kind  {
@@ -1650,8 +1680,18 @@ Z3_GOAL_UNDER_OVER
  Z3_sort Z3_mk_bool_sort ([in] Z3_context x0);
  Z3_sort Z3_mk_int_sort ([in] Z3_context x0);
  Z3_sort Z3_mk_real_sort ([in] Z3_context x0);
+ Z3_sort Z3_mk_complex_sort ([in] Z3_context x0);
+ Z3_ast Z3_mk_complex ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_real_part ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_imag_part ([in] Z3_context x0, [in] Z3_ast x1);
  Z3_sort Z3_mk_bv_sort ([in] Z3_context x0, [in] unsigned int x1);
  Z3_sort Z3_mk_finite_domain_sort ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned __int64 x2);
+ Z3_sort Z3_mk_finite_field_sort ([in] Z3_context x0, [in] Z3_string x1);
+ Z3_string Z3_get_finite_field_sort_size ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_ff_add ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_ff_mul ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
+ Z3_ast Z3_mk_ff_neg ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_ff_bitsum ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_ast const * x2);
  Z3_sort Z3_mk_array_sort ([in] Z3_context x0, [in] Z3_sort x1, [in] Z3_sort x2);
  Z3_sort Z3_mk_array_sort_n ([in] Z3_context x0, [in] unsigned int x1, [in,size_is(x1)] Z3_sort const * x2, [in] Z3_sort x3);
  Z3_sort Z3_mk_tuple_sort ([in] Z3_context x0, [in] Z3_symbol x1, [in] unsigned int x2, [in,size_is(x2)] Z3_symbol const * x3, [in,size_is(x2)] Z3_sort const * x4, [out] Z3_func_decl * x5, [out,size_is(x2)] Z3_func_decl * x6);
@@ -1768,6 +1808,20 @@ Z3_GOAL_UNDER_OVER
  Z3_ast Z3_mk_set_member ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
  Z3_ast Z3_mk_set_subset ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
  Z3_ast Z3_mk_array_ext ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_sort Z3_mk_finite_set_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ bool Z3_is_finite_set_sort ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_sort Z3_get_finite_set_sort_basis ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_finite_set_empty ([in] Z3_context x0, [in] Z3_sort x1);
+ Z3_ast Z3_mk_finite_set_singleton ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_finite_set_union ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_finite_set_intersect ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_finite_set_difference ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_finite_set_member ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_finite_set_size ([in] Z3_context x0, [in] Z3_ast x1);
+ Z3_ast Z3_mk_finite_set_subset ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_finite_set_map ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_finite_set_filter ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_finite_set_range ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
  Z3_ast Z3_mk_numeral ([in] Z3_context x0, [in] Z3_string x1, [in] Z3_sort x2);
  Z3_ast Z3_mk_real ([in] Z3_context x0, [in] int x1, [in] int x2);
  Z3_ast Z3_mk_real_int64 ([in] Z3_context x0, [in] __int64 x1, [in] __int64 x2);
@@ -1808,6 +1862,7 @@ Z3_GOAL_UNDER_OVER
  Z3_ast Z3_mk_seq_replace_re_all ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
  Z3_ast Z3_mk_seq_at ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
  Z3_ast Z3_mk_seq_nth ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
+ Z3_ast Z3_mk_seq_power ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
  Z3_ast Z3_mk_seq_length ([in] Z3_context x0, [in] Z3_ast x1);
  Z3_ast Z3_mk_seq_index ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2, [in] Z3_ast x3);
  Z3_ast Z3_mk_seq_last_index ([in] Z3_context x0, [in] Z3_ast x1, [in] Z3_ast x2);
