@@ -369,7 +369,7 @@ let () =
 let () =
   printf "@\n=== solver_set_initial_value ===@\n@\n" ;
   let ctx = Z3.mk_context [] in
-  let slv = Z3.mk_solver ctx in
+  let slv = Z3.mk_simple_solver ctx in
   let p = Z3.mk_fresh_const ctx "p" (Z3.mk_bool_sort ctx) in
   let q = Z3.mk_fresh_const ctx "q" (Z3.mk_bool_sort ctx) in
   Z3.solver_assert ctx slv (Z3.mk_or ctx [|p; q|]) ;
