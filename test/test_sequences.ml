@@ -51,6 +51,9 @@ let () =
   print_ast (Z3.mk_seq_length ctx s2) ;
   print_ast (Z3.mk_seq_index ctx s2 s1 (Z3.mk_int ctx 1 i)) ;
   print_ast (Z3.mk_seq_last_index ctx s2 s1) ;
+  let s1_pow_3 = Z3.mk_seq_power ctx s1 (Z3.mk_int ctx 3 i) in
+  print_ast s1_pow_3 ;
+  print_ast (Z3.simplify ctx (Z3.mk_seq_length ctx s1_pow_3)) ;
   let i2 = Z3.mk_int ctx 2 i in
   let v = Z3.mk_fresh_const ctx "v" i in
   let v' = Z3.to_app ctx v in
