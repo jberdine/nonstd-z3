@@ -279,7 +279,15 @@ let test () =
     let check_conflict ctx slv t fab v rtc =
       let no_conflict = false in
       let a, b = args ctx fab in
-      match (UF.find t.uf a, UF.find t.uf b) with
+      (* the value of a term is the constructor in its class, if any, which
+         need not be the representative *)
+      let root x = Option.value (UF.find t.uf x) ~default:x in
+      let value x =
+        List.find_opt
+          (fun k -> root k = root x)
+          (Array.to_list constructors)
+      in
+      match (value a, value b) with
       | Some va, Some vb ->
           let conflict msg =
             printf "Conflict: %s: %s %s %s %s %s %s@\n" msg
