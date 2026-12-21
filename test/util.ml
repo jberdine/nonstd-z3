@@ -1,10 +1,22 @@
-module Int64 = CCInt64
+module Int64 = struct
+  include Int64
+
+  let ( + ) = add
+  let ( - ) = sub
+end
 
 module List = struct
-  include CCList
+  include List
 
   let exists xs ~f = exists f xs
   let fold xs init ~f = fold_left (fun s x -> f x s) init xs
+
+  let rec drop n xs =
+    match xs with
+    | _ :: xs when n > 0 -> drop (n - 1) xs
+    | xs -> xs
+
+  let hd_tl = function [] -> failwith "hd_tl" | x :: xs -> (x, xs)
 
   let rec pp ?pre ?suf sep pp_elt ppf = function
     | [] -> ()
