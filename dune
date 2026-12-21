@@ -38,6 +38,7 @@
 (library
  (name z3)
  (public_name nonstd-z3)
+ (modules z3)
  (libraries camlidl)
  (foreign_stubs
   (language c)
