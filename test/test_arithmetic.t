@@ -106,10 +106,10 @@ Test Z3 arithmetic (integers, reals, algebraic numbers)
     (declare-fun abs (Int) Int): abs (declare-fun abs () (Int) Int)
     ((- 2147483648))
     
-  (^ 3 2)
-    Real Real Real
+  (** 3 2)
+    Int Int Int
     true true 2 false false true
-    (declare-fun ^ (Int Int) Real): power (declare-fun ^ () (Int Int) Real)
+    (declare-fun ** (Int Int) Int): power (declare-fun ** () (Int Int) Int)
     (3, 2)
     
   (< 3 2)

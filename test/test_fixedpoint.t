@@ -7,8 +7,8 @@ Test Z3 fixedpoint (Horn clause solving)
   
   (:max-memory 16.36
    :memory     16.36
-   :num-allocs 1784)
-  0 num allocs: 1784
+   :num-allocs 1855)
+  0 num allocs: 1855
   1 max memory: 16.360000
   2 memory: 16.360000
   bmc.linear_unrolling_depth (unsigned int) Maximal level to explore (default: 4294967295)
@@ -44,6 +44,7 @@ Test Z3 fixedpoint (Horn clause solving)
   print_low_level_smt2 (bool) use (faster) low-level SMT2 printer (the printer is scalable but the result may not be as readable) (default: false)
   print_statistics (bool) print statistics (default: false)
   print_with_variable_declarations (bool) use variable declarations when displaying rules (instead of attempting to use original names) (default: true)
+  rlimit (unsigned int) deterministic resource limit (0 means no limit) (default: 0)
   spacer.arith.solver (unsigned int) arithmetic solver: 0 - no solver, 1 - bellman-ford based solver (diff. logic only), 2 - simplex based solver, 3 - floyd-warshall based solver (diff. logic only) and no theory combination 4 - utvpi, 5 - infinitary lra, 6 - lra solver (default: 2)
   spacer.blast_term_ite_inflation (unsigned int) Maximum inflation for non-Boolean ite-terms expansion: 0 (none), k (multiplicative) (default: 3)
   spacer.ctp (bool) Enable counterexample-to-pushing (default: true)
@@ -131,7 +132,7 @@ Test Z3 fixedpoint (Horn clause solving)
   xform.transform_arrays (bool) Rewrites arrays equalities and applies select over store (default: false)
   xform.unfold_rules (unsigned int) unfold rules statically using iterative squaring (default: 0)
   
-  (engine, datalog.default_table, datalog.default_relation, datalog.generate_explanations, datalog.use_map_names, datalog.magic_sets_for_queries, datalog.explanations_on_relation_level, datalog.unbound_compressor, datalog.similarity_compressor, datalog.similarity_compressor_threshold, datalog.all_or_nothing_deltas, datalog.compile_with_widening, datalog.default_table_checked, datalog.default_table_checker, datalog.check_relation, datalog.initial_restart_timeout, datalog.timeout, datalog.output_profile, datalog.print.tuples, datalog.profile_timeout_milliseconds, datalog.dbg_fpr_nonempty_relation_signature, datalog.subsumption, generate_proof_trace, spacer.push_pob, spacer.push_pob_max_depth, validate, spacer.simplify_lemmas_pre, spacer.simplify_lemmas_post, spacer.use_inductive_generalizer, spacer.max_num_contexts, print_fixedpoint_extensions, print_low_level_smt2, print_with_variable_declarations, print_answer, print_certificate, print_boogie_certificate, print_aig, print_statistics, tab.selection, xform.bit_blast, xform.magic, xform.scale, xform.inline_linear, xform.inline_eager, xform.inline_linear_branch, xform.compress_unbound, xform.fix_unbound_vars, xform.unfold_rules, xform.slice, spacer.use_euf_gen, xform.transform_arrays, xform.instantiate_arrays, xform.instantiate_arrays.enforce, xform.instantiate_arrays.nb_quantifier, xform.instantiate_arrays.slice_technique, xform.quantify_arrays, xform.instantiate_quantifiers, xform.coalesce_rules, xform.tail_simplifier_pve, xform.subsumption_checker, xform.coi, spacer.order_children, spacer.use_lemma_as_cti, spacer.reset_pob_queue, spacer.use_array_eq_generalizer, spacer.use_derivations, xform.array_blast, xform.array_blast_full, xform.elim_term_ite, xform.elim_term_ite.inflation, spacer.propagate, spacer.max_level, spacer.elim_aux, spacer.blast_term_ite_inflation, spacer.reach_dnf, bmc.linear_unrolling_depth, spacer.iuc.split_farkas_literals, spacer.native_mbp, spacer.eq_prop, spacer.weak_abs, spacer.restarts, spacer.restart_initial_threshold, spacer.random_seed, spacer.mbqi, spacer.keep_proxy, spacer.q3, spacer.q3.instantiate, spacer.q3.use_qgen, spacer.q3.qgen.normalize, spacer.iuc, spacer.iuc.arith, spacer.iuc.old_hyp_reducer, spacer.validate_lemmas, spacer.ground_pobs, spacer.iuc.print_farkas_stats, spacer.iuc.debug_proof, spacer.simplify_pob, spacer.p3.share_lemmas, spacer.p3.share_invariants, spacer.min_level, spacer.trace_file, spacer.ctp, spacer.use_inc_clause, spacer.dump_benchmarks, spacer.dump_threshold, spacer.gpdr, spacer.gpdr.bfs, spacer.use_bg_invs, spacer.use_lim_num_gen, spacer.logic, spacer.arith.solver, spacer.global, spacer.gg.concretize, spacer.gg.conjecture, spacer.gg.subsume, spacer.use_iuc, spacer.expand_bnd, timeout, ctrl_c)
+  (engine, rlimit, datalog.default_table, datalog.default_relation, datalog.generate_explanations, datalog.use_map_names, datalog.magic_sets_for_queries, datalog.explanations_on_relation_level, datalog.unbound_compressor, datalog.similarity_compressor, datalog.similarity_compressor_threshold, datalog.all_or_nothing_deltas, datalog.compile_with_widening, datalog.default_table_checked, datalog.default_table_checker, datalog.check_relation, datalog.initial_restart_timeout, datalog.timeout, datalog.output_profile, datalog.print.tuples, datalog.profile_timeout_milliseconds, datalog.dbg_fpr_nonempty_relation_signature, datalog.subsumption, generate_proof_trace, spacer.push_pob, spacer.push_pob_max_depth, validate, spacer.simplify_lemmas_pre, spacer.simplify_lemmas_post, spacer.use_inductive_generalizer, spacer.max_num_contexts, print_fixedpoint_extensions, print_low_level_smt2, print_with_variable_declarations, print_answer, print_certificate, print_boogie_certificate, print_aig, print_statistics, tab.selection, xform.bit_blast, xform.magic, xform.scale, xform.inline_linear, xform.inline_eager, xform.inline_linear_branch, xform.compress_unbound, xform.fix_unbound_vars, xform.unfold_rules, xform.slice, spacer.use_euf_gen, xform.transform_arrays, xform.instantiate_arrays, xform.instantiate_arrays.enforce, xform.instantiate_arrays.nb_quantifier, xform.instantiate_arrays.slice_technique, xform.quantify_arrays, xform.instantiate_quantifiers, xform.coalesce_rules, xform.tail_simplifier_pve, xform.subsumption_checker, xform.coi, spacer.order_children, spacer.use_lemma_as_cti, spacer.reset_pob_queue, spacer.use_array_eq_generalizer, spacer.use_derivations, xform.array_blast, xform.array_blast_full, xform.elim_term_ite, xform.elim_term_ite.inflation, spacer.propagate, spacer.max_level, spacer.elim_aux, spacer.blast_term_ite_inflation, spacer.reach_dnf, bmc.linear_unrolling_depth, spacer.iuc.split_farkas_literals, spacer.native_mbp, spacer.eq_prop, spacer.weak_abs, spacer.restarts, spacer.restart_initial_threshold, spacer.random_seed, spacer.mbqi, spacer.keep_proxy, spacer.q3, spacer.q3.instantiate, spacer.q3.use_qgen, spacer.q3.qgen.normalize, spacer.iuc, spacer.iuc.arith, spacer.iuc.old_hyp_reducer, spacer.validate_lemmas, spacer.ground_pobs, spacer.iuc.print_farkas_stats, spacer.iuc.debug_proof, spacer.simplify_pob, spacer.p3.share_lemmas, spacer.p3.share_invariants, spacer.min_level, spacer.trace_file, spacer.ctp, spacer.use_inc_clause, spacer.dump_benchmarks, spacer.dump_threshold, spacer.gpdr, spacer.gpdr.bfs, spacer.use_bg_invs, spacer.use_lim_num_gen, spacer.logic, spacer.arith.solver, spacer.global, spacer.gg.concretize, spacer.gg.conjecture, spacer.gg.subsume, spacer.use_iuc, spacer.expand_bnd, timeout, ctrl_c)
   rules: (ast-vector
     (=> b!1 c!2)
     (=> c!2 d!3))
@@ -150,9 +151,9 @@ Test Z3 fixedpoint (Horn clause solving)
   (ast-vector
     query!6)
   false
-  (declare-rel d!3 ())
-  (declare-rel b!1 ())
   (declare-rel c!2 ())
+  (declare-rel b!1 ())
+  (declare-rel d!3 ())
   (rule (! (=> b!1 c!2) :named !4))
   (rule (! (=> c!2 d!3) :named !5))
   (rule b!1)

@@ -7,7 +7,11 @@ Test Z3 solver APIs
   1
   false
   (mp (asserted (not (= (f!0 x!1) (f!0 y!2))))
-      (trans (monotonicity (trans (monotonicity (rewrite (= (f!0 y!2) (f!0 x!1)))
+      (trans (monotonicity (trans (monotonicity (monotonicity (symm (asserted (= x!1
+                                                                                 y!2))
+                                                                    (= y!2 x!1))
+                                                              (= (f!0 y!2)
+                                                                 (f!0 x!1)))
                                                 (= (= (f!0 x!1) (f!0 y!2))
                                                    (= (f!0 x!1) (f!0 x!1))))
                                   (rewrite (= (= (f!0 x!1) (f!0 x!1)) true))
@@ -29,8 +33,12 @@ Test Z3 solver APIs
   (ast-vector
     p!3)
   (unit-resolution (mp (asserted (=> p!3 (not (= (f!0 x!1) (f!0 y!2)))))
-                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (rewrite (= (f!0 y!2)
-                                                                                                  (f!0 x!1)))
+                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (monotonicity (symm (asserted (= x!1
+                                                                                                                       y!2))
+                                                                                                          (= y!2
+                                                                                                             x!1))
+                                                                                                    (= (f!0 y!2)
+                                                                                                       (f!0 x!1)))
                                                                                       (= (= (f!0 x!1)
                                                                                             (f!0 y!2))
                                                                                          (= (f!0 x!1)
@@ -67,9 +75,13 @@ Test Z3 solver APIs
   
   unsat (ast-vector
     (not (= (f!0 x!1) (f!0 y!2))))
-  (unit-resolution (mp (asserted (=> k!5 (not (= (f!0 x!1) (f!0 y!2)))))
-                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (rewrite (= (f!0 y!2)
-                                                                                                  (f!0 x!1)))
+  (unit-resolution (mp (asserted (=> k!6 (not (= (f!0 x!1) (f!0 y!2)))))
+                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (monotonicity (symm (asserted (= x!1
+                                                                                                                       y!2))
+                                                                                                          (= y!2
+                                                                                                             x!1))
+                                                                                                    (= (f!0 y!2)
+                                                                                                       (f!0 x!1)))
                                                                                       (= (= (f!0 x!1)
                                                                                             (f!0 y!2))
                                                                                          (= (f!0 x!1)
@@ -86,13 +98,13 @@ Test Z3 solver APIs
                                                    (rewrite (= (not true) false))
                                                    (= (not (= (f!0 x!1) (f!0 y!2)))
                                                       false))
-                                            (= (=> k!5
+                                            (= (=> k!6
                                                    (not (= (f!0 x!1) (f!0 y!2))))
-                                               (=> k!5 false)))
-                              (rewrite (= (=> k!5 false) (not k!5)))
-                              (= (=> k!5 (not (= (f!0 x!1) (f!0 y!2)))) (not k!5)))
-                       (not k!5))
-                   (asserted k!5)
+                                               (=> k!6 false)))
+                              (rewrite (= (=> k!6 false) (not k!6)))
+                              (= (=> k!6 (not (= (f!0 x!1) (f!0 y!2)))) (not k!6)))
+                       (not k!6))
+                   (asserted k!6)
                    false)
   sat y!2 -> u!val!0
   x!1 -> u!val!0
@@ -101,25 +113,15 @@ Test Z3 solver APIs
     else -> u!val!1
   }
   
-  sat y!2 -> u!val!2
-  x!1 -> u!val!0
-  f!0 -> {
-    u!val!2 -> u!val!3
-    else -> u!val!1
-  }
-  
-  sat y!2 -> u!val!2
-  x!1 -> u!val!0
-  f!0 -> {
-    u!val!2 -> u!val!3
-    else -> u!val!1
-  }
-  
   unsat (ast-vector
     (not (= (f!0 x!1) (f!0 y!2))))
   (unit-resolution (mp (asserted (=> k!9 (not (= (f!0 x!1) (f!0 y!2)))))
-                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (rewrite (= (f!0 y!2)
-                                                                                                  (f!0 x!1)))
+                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (monotonicity (symm (asserted (= x!1
+                                                                                                                       y!2))
+                                                                                                          (= y!2
+                                                                                                             x!1))
+                                                                                                    (= (f!0 y!2)
+                                                                                                       (f!0 x!1)))
                                                                                       (= (= (f!0 x!1)
                                                                                             (f!0 y!2))
                                                                                          (= (f!0 x!1)
@@ -144,8 +146,8 @@ Test Z3 solver APIs
                        (not k!9))
                    (asserted k!9)
                    false)
-  sat x!1 -> u!val!0
-  y!2 -> u!val!0
+  sat y!2 -> u!val!0
+  x!1 -> u!val!0
   f!0 -> {
     u!val!1 -> u!val!2
     else -> u!val!1
@@ -153,9 +155,13 @@ Test Z3 solver APIs
   
   unsat (ast-vector
     (not (= (f!0 x!1) (f!0 y!2))))
-  (unit-resolution (mp (asserted (=> k!11 (not (= (f!0 x!1) (f!0 y!2)))))
-                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (rewrite (= (f!0 y!2)
-                                                                                                  (f!0 x!1)))
+  (unit-resolution (mp (asserted (=> k!12 (not (= (f!0 x!1) (f!0 y!2)))))
+                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (monotonicity (symm (asserted (= x!1
+                                                                                                                       y!2))
+                                                                                                          (= y!2
+                                                                                                             x!1))
+                                                                                                    (= (f!0 y!2)
+                                                                                                       (f!0 x!1)))
                                                                                       (= (= (f!0 x!1)
                                                                                             (f!0 y!2))
                                                                                          (= (f!0 x!1)
@@ -172,14 +178,55 @@ Test Z3 solver APIs
                                                    (rewrite (= (not true) false))
                                                    (= (not (= (f!0 x!1) (f!0 y!2)))
                                                       false))
-                                            (= (=> k!11
+                                            (= (=> k!12
                                                    (not (= (f!0 x!1) (f!0 y!2))))
-                                               (=> k!11 false)))
-                              (rewrite (= (=> k!11 false) (not k!11)))
-                              (= (=> k!11 (not (= (f!0 x!1) (f!0 y!2))))
-                                 (not k!11)))
-                       (not k!11))
-                   (asserted k!11)
+                                               (=> k!12 false)))
+                              (rewrite (= (=> k!12 false) (not k!12)))
+                              (= (=> k!12 (not (= (f!0 x!1) (f!0 y!2))))
+                                 (not k!12)))
+                       (not k!12))
+                   (asserted k!12)
+                   false)
+  sat x!1 -> u!val!0
+  y!2 -> u!val!0
+  f!0 -> {
+    u!val!1 -> u!val!2
+    else -> u!val!1
+  }
+  
+  unsat (ast-vector
+    (not (= (f!0 x!1) (f!0 y!2))))
+  (unit-resolution (mp (asserted (=> k!14 (not (= (f!0 x!1) (f!0 y!2)))))
+                       (trans (monotonicity (trans (monotonicity (trans (monotonicity (monotonicity (symm (asserted (= x!1
+                                                                                                                       y!2))
+                                                                                                          (= y!2
+                                                                                                             x!1))
+                                                                                                    (= (f!0 y!2)
+                                                                                                       (f!0 x!1)))
+                                                                                      (= (= (f!0 x!1)
+                                                                                            (f!0 y!2))
+                                                                                         (= (f!0 x!1)
+                                                                                            (f!0 x!1))))
+                                                                        (rewrite (= (= (f!0 x!1)
+                                                                                       (f!0 x!1))
+                                                                                    true))
+                                                                        (= (= (f!0 x!1)
+                                                                              (f!0 y!2))
+                                                                           true))
+                                                                 (= (not (= (f!0 x!1)
+                                                                            (f!0 y!2)))
+                                                                    (not true)))
+                                                   (rewrite (= (not true) false))
+                                                   (= (not (= (f!0 x!1) (f!0 y!2)))
+                                                      false))
+                                            (= (=> k!14
+                                                   (not (= (f!0 x!1) (f!0 y!2))))
+                                               (=> k!14 false)))
+                              (rewrite (= (=> k!14 false) (not k!14)))
+                              (= (=> k!14 (not (= (f!0 x!1) (f!0 y!2))))
+                                 (not k!14)))
+                       (not k!14))
+                   (asserted k!14)
                    false)
   sat y!2 -> u!val!0
   x!1 -> u!val!0
@@ -195,16 +242,26 @@ Test Z3 solver APIs
   non-units: (ast-vector)
   trail: (ast-vector
     (= x!1 y!2)
-    k!12
+    k!15
     (not (= (f!0 (f!0 x!1)) (f!0 x!1))))
   unsat (ast-vector)
-  (unit-resolution (asserted (not (= (f!0 x!1) (f!0 y!2))))
-                   (monotonicity (asserted (= x!1 y!2)) (= (f!0 x!1) (f!0 y!2)))
-                   false)
+  (mp (asserted (not (= (f!0 x!1) (f!0 y!2))))
+      (trans (monotonicity (monotonicity (monotonicity (asserted (= x!1 y!2))
+                                                       (= (f!0 x!1) (f!0 y!2)))
+                                         (= (= (f!0 x!1) (f!0 y!2))
+                                            (= (f!0 y!2) (f!0 y!2))))
+                           (= (not (= (f!0 x!1) (f!0 y!2)))
+                              (not (= (f!0 y!2) (f!0 y!2)))))
+             (trans (monotonicity (rewrite (= (= (f!0 y!2) (f!0 y!2)) true))
+                                  (= (not (= (f!0 y!2) (f!0 y!2))) (not true)))
+                    (rewrite (= (not true) false))
+                    (= (not (= (f!0 y!2) (f!0 y!2))) false))
+             (= (not (= (f!0 x!1) (f!0 y!2))) false))
+      false)
   sat y!2 -> u!val!0
   x!1 -> u!val!0
   f!0 -> {
-    u!val!0 -> u!val!2
+    u!val!1 -> u!val!2
     else -> u!val!1
   }
   
@@ -335,22 +392,29 @@ Test Z3 solver APIs
                      (asserted k!8)
                      false))
   unknown (incomplete quantifiers)
-  y!6 -> 4
-  x!5 -> 3
-  z!7 -> 3
   w!4 -> 2
+  y!6 -> 4
+  z!7 -> 3
+  x!5 -> 3
   f!0 -> {
-    (let ((a!1 (or (and (not (= (:var 0) 0))
-                        (not (= (:var 0) 2))
-                        (not (= (:var 1) 2)))
-                   (and (not (= (:var 0) 0)) (= (:var 0) 2) (not (= (:var 1) 2))))))
-    (let ((a!2 (ite (and (not (= (:var 0) 0)) (not (= (:var 0) 2)) (= (:var 1) 2))
-                    7
-                    (ite (and (= (:var 0) 0) (= (:var 1) 2)) 6 (ite a!1 5 10)))))
-    (let ((a!3 (ite (and (not (= (:var 0) 0)) (= (:var 0) 2) (= (:var 1) 2))
-                    8
-                    a!2)))
-      (ite (and (= (:var 0) 0) (not (= (:var 1) 2))) 9 a!3))))
+    0 3 -> 9
+    else -> (let ((a!1 (or (and (not (= (:var 0) 0)) (= (:var 0) 4) (= (:var 1) 3))
+                           (and (not (= (:var 0) 0))
+                                (not (= (:var 0) 4))
+                                (= (:var 1) 3)))))
+            (let ((a!2 (ite (and (= (:var 0) 0) (not (= (:var 1) 3)))
+                            6
+                            (ite a!1 5 10))))
+            (let ((a!3 (ite (and (not (= (:var 0) 0))
+                                 (= (:var 0) 4)
+                                 (not (= (:var 1) 3)))
+                            7
+                            a!2)))
+              (ite (and (not (= (:var 0) 0))
+                        (not (= (:var 0) 4))
+                        (not (= (:var 1) 3)))
+                   8
+                   a!3))))
   }
   i!1 -> {
     5 -> 3
@@ -406,31 +470,31 @@ Test Z3 solver APIs
     (and (or (and (= x0 y0) (= y0 x1)) (and (= x0 z0) (= z0 x1)))
          (or (and (= x1 y1) (= y1 x2)) (and (= x1 z1) (= z1 x2)))
          (not (= x0 x2))))
-  cube: (= z1 x2)
-  cube: (not (= z1 x2))
+  cube: (= y1 x2)
+  cube: (not (= y1 x2))
   = false
   cube_and_conquer:
   (ast-vector
     (and (or (and (= x0 y0) (= y0 x1)) (and (= x0 z0) (= z0 x1)))
          (or (and (= x1 y1) (= y1 x2)) (and (= x1 z1) (= z1 x2)))
          (= x0 x2)))
-  cube: (= z1 x0)
+  cube: (= y1 x0)
+  z0 -> U!val!0
   x0 -> U!val!1
-  x1 -> U!val!1
-  y0 -> U!val!0
-  z1 -> U!val!1
-  z0 -> U!val!1
-  x2 -> U!val!1
   y1 -> U!val!1
+  x2 -> U!val!1
+  z1 -> U!val!1
+  y0 -> U!val!1
+  x1 -> U!val!1
   
   = true
+  z0 -> U!val!0
   x0 -> U!val!1
-  x1 -> U!val!1
-  y0 -> U!val!0
-  z1 -> U!val!1
-  z0 -> U!val!1
-  x2 -> U!val!1
   y1 -> U!val!1
+  x2 -> U!val!1
+  z1 -> U!val!1
+  y0 -> U!val!1
+  x1 -> U!val!1
   
   
   === solver_set_initial_value ===

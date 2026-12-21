@@ -12,17 +12,17 @@ Test Z3 user propagator API
   
   === user propagator ===
   
-  SortExp: [SortK, SortKItem, SortExp];
-  SortK: [SortK];
-  SortKLabel: [SortKLabel];
   SortInt: [SortK, SortKItem, SortExp, SortInt];
-  SortKItem: [SortK, SortKItem]
+  SortK: [SortK];
+  SortKItem: [SortK, SortKItem];
+  SortExp: [SortK, SortKItem, SortExp];
+  SortKLabel: [SortKLabel]
   
-  SortExp: [SortK, SortKItem, SortExp];
-  SortK: [SortK];
-  SortKLabel: [SortKLabel];
   SortInt: [SortK, SortKItem, SortExp, SortInt];
-  SortKItem: [SortK, SortKItem]
+  SortK: [SortK];
+  SortKItem: [SortK, SortKItem];
+  SortExp: [SortK, SortKItem, SortExp];
+  SortKLabel: [SortKLabel]
   
   assert: SortKItem <=Sort SortK
   assert: SortKItem <=SortSyntax SortK
@@ -71,26 +71,98 @@ Test Z3 user propagator API
   diseq: |FreshVarSort_6_8_6_36_#KRewrite| != SortKLabel
   diseq: |FreshVarSort_6_8_6_36_#KRewrite| != SortKLabel
   push:
-  decide: t = ((_ is SortInt) VarA), idx = 0, phase = true
-  eq: SortInt = VarA
+  decide: t = ((_ is SortKItem) VarA), idx = 0, phase = true
+  eq: SortKItem = VarA
   push:
-  decide: t = ((_ is SortInt) VarB), idx = 0, phase = true
-  eq: SortInt = VarB
+  decide: t = ((_ is SortKItem) VarB), idx = 0, phase = true
+  eq: SortKItem = VarB
   push:
-  decide: t = ((_ is SortInt) VarC), idx = 0, phase = true
-  eq: SortInt = VarC
+  decide: t = ((_ is SortKItem) VarC), idx = 0, phase = true
+  eq: SortKItem = VarC
   push:
-  decide: t = ((_ is SortInt) |FreshVarSort_6_8_6_36_#KRewrite|), idx = 0, phase = true
+  decide: t = ((_ is SortKItem) |FreshVarSort_6_8_6_36_#KRewrite|), idx = 0, phase = true
   pop: 4
   push:
-  decide: t = ((_ is SortInt) VarA), idx = 0, phase = true
-  eq: SortInt = VarA
+  decide: t = ((_ is SortKItem) VarA), idx = 0, phase = true
+  eq: SortKItem = VarA
+  push:
+  decide: t = ((_ is SortKItem) VarB), idx = 0, phase = true
+  eq: SortKItem = VarB
+  push:
+  decide: t = ((_ is SortKItem) VarC), idx = 0, phase = true
+  eq: SortKItem = VarC
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort VarC SortInt) true VarC SortKItem SortInt SortInt
+  pop: 3
+  push:
+  decide: t = ((_ is SortKItem) VarA), idx = 0, phase = true
+  eq: SortKItem = VarA
+  push:
+  decide: t = ((_ is SortKItem) VarB), idx = 0, phase = true
+  eq: SortKItem = VarB
+  push:
+  decide: t = ((_ is SortExp) VarC), idx = 0, phase = true
+  eq: SortExp = VarC
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort VarC SortInt) true VarC SortExp SortInt SortInt
+  pop: 3
+  push:
+  decide: t = ((_ is SortKItem) VarA), idx = 0, phase = true
+  eq: SortKItem = VarA
+  push:
+  decide: t = ((_ is SortKItem) VarB), idx = 0, phase = true
+  eq: SortKItem = VarB
+  push:
+  decide: t = ((_ is SortInt) VarC), idx = 0, phase = true
+  eq: SortInt = VarC
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort VarB SortInt) true VarB SortKItem SortInt SortInt
+  pop: 3
+  push:
+  decide: t = ((_ is SortKItem) VarA), idx = 0, phase = true
+  eq: SortKItem = VarA
+  push:
+  decide: t = ((_ is SortInt) VarC), idx = 0, phase = true
+  eq: SortInt = VarC
+  push:
+  decide: t = ((_ is SortExp) VarB), idx = 0, phase = true
+  eq: SortExp = VarB
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort VarB SortInt) true VarB SortExp SortInt SortInt
+  pop: 3
+  push:
+  decide: t = ((_ is SortKItem) VarA), idx = 0, phase = true
+  eq: SortKItem = VarA
+  push:
+  decide: t = ((_ is SortInt) VarC), idx = 0, phase = true
+  eq: SortInt = VarC
+  push:
+  decide: t = ((_ is SortInt) VarB), idx = 0, phase = true
+  eq: SortInt = VarB
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort VarA SortInt) true VarA SortKItem SortInt SortInt
+  pop: 3
   push:
   decide: t = ((_ is SortInt) VarB), idx = 0, phase = true
   eq: SortInt = VarB
   push:
   decide: t = ((_ is SortInt) VarC), idx = 0, phase = true
   eq: SortInt = VarC
+  push:
+  decide: t = ((_ is SortExp) VarA), idx = 0, phase = true
+  eq: SortExp = VarA
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort VarA SortInt) true VarA SortExp SortInt SortInt
+  pop: 3
+  push:
+  decide: t = ((_ is SortInt) VarB), idx = 0, phase = true
+  eq: SortInt = VarB
+  push:
+  decide: t = ((_ is SortInt) VarC), idx = 0, phase = true
+  eq: SortInt = VarC
+  push:
+  decide: t = ((_ is SortInt) VarA), idx = 0, phase = true
+  eq: SortInt = VarA
   final:
   fresh:
   push:
@@ -103,56 +175,54 @@ Test Z3 user propagator API
   created: (<=Sort SortInt SortInt)
   created: (<=Sort SortExp SortK)
   created: (<=Sort SortInt SortK)
-  created: (<=SortSyntax SortInt (Sol_VarC k!1))
-  created: (<=SortSyntax SortInt (Sol_VarA k!1))
-  created: (<=SortSyntax SortInt (Sol_VarB k!1))
   created: (<=Sort (Sol_VarA k!1) SortExp)
   created: (<=Sort (Sol_VarB k!1) SortExp)
   created: (<=Sort (Sol_VarC k!1) SortExp)
   created: (<=Sort (Sol_VarA k!1) SortInt)
   created: (<=Sort (Sol_VarB k!1) SortInt)
   created: (<=Sort (Sol_VarC k!1) SortInt)
+  created: (<=SortSyntax SortInt (Sol_VarC k!1))
+  created: (<=SortSyntax SortInt (Sol_VarA k!1))
+  created: (<=SortSyntax SortInt (Sol_VarB k!1))
   fixed: (<=Sort SortExp SortExp) := true
   fixed: (<=Sort SortInt SortInt) := true
   fixed: (<=Sort SortExp SortK) := true
   fixed: (<=Sort SortInt SortK) := true
-  fixed: (<=SortSyntax SortInt (Sol_VarC k!1)) := true
-  fixed: (<=SortSyntax SortInt (Sol_VarA k!1)) := true
-  fixed: (<=SortSyntax SortInt (Sol_VarB k!1)) := true
   fixed: (<=Sort (Sol_VarA k!1) SortExp) := true
   fixed: (<=Sort (Sol_VarB k!1) SortExp) := true
   fixed: (<=Sort (Sol_VarC k!1) SortExp) := true
   fixed: (<=Sort (Sol_VarA k!1) SortInt) := true
   fixed: (<=Sort (Sol_VarB k!1) SortInt) := true
   fixed: (<=Sort (Sol_VarC k!1) SortInt) := true
+  fixed: (<=SortSyntax SortInt (Sol_VarC k!1)) := true
+  fixed: (<=SortSyntax SortInt (Sol_VarA k!1)) := true
+  fixed: (<=SortSyntax SortInt (Sol_VarB k!1)) := true
   push:
-  decide: t = ((_ is SortInt) (Sol_VarC (SolVars SortInt SortInt SortInt))), idx = 0, phase = true
   push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarC (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarC k!1)
-  push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarB k!1)
-  push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarA (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  decide: t = ((_ is SortKItem) (Sol_VarB (SolVars SortInt SortInt SortInt))), idx = 0, phase = true
   pop: 1
   push:
-  decide: t = ((_ is SortExp) (Sol_VarA k!1)), idx = 0, phase = true
-  eq: SortExp = (Sol_VarA k!1)
-  final:
-  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarA k!1) SortInt) true (Sol_VarA k!1) SortExp SortInt SortInt
-  pop: 4
-  push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarA (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarA k!1)
-  push:
-  decide: t = ((_ is SortInt)
+  decide: t = ((_ is SortKItem)
     (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarB k!1)
+  eq: SortKItem = (Sol_VarB k!1)
+  push:
+  decide: t = ((_ is SortKItem)
+    (Sol_VarC (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  eq: SortKItem = (Sol_VarC k!1)
+  push:
+  decide: t = ((_ is SortKItem)
+    (Sol_VarA (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  eq: SortKItem = (Sol_VarA k!1)
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarC k!1) SortInt) true (Sol_VarC k!1) SortKItem SortInt SortInt
+  pop: 3
+  push:
+  decide: t = ((_ is SortKItem) (Sol_VarA k!1)), idx = 0, phase = true
+  eq: SortKItem = (Sol_VarA k!1)
+  push:
+  decide: t = ((_ is SortKItem)
+    (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  eq: SortKItem = (Sol_VarB k!1)
   push:
   decide: t = ((_ is SortExp) (Sol_VarC k!1)), idx = 0, phase = true
   eq: SortExp = (Sol_VarC k!1)
@@ -160,55 +230,64 @@ Test Z3 user propagator API
   Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarC k!1) SortInt) true (Sol_VarC k!1) SortExp SortInt SortInt
   pop: 3
   push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarC (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarC k!1)
-  push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarB k!1)
+  decide: t = ((_ is SortKItem) (Sol_VarB k!1)), idx = 0, phase = true
+  eq: SortKItem = (Sol_VarB k!1)
   push:
   decide: t = ((_ is SortKItem) (Sol_VarA k!1)), idx = 0, phase = true
   eq: SortKItem = (Sol_VarA k!1)
+  push:
+  decide: t = ((_ is SortInt) (Sol_VarC k!1)), idx = 0, phase = true
+  eq: SortInt = (Sol_VarC k!1)
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarB k!1) SortInt) true (Sol_VarB k!1) SortKItem SortInt SortInt
+  pop: 3
+  push:
+  decide: t = ((_ is SortKItem)
+    (Sol_VarA (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  eq: SortKItem = (Sol_VarA k!1)
+  push:
+  decide: t = ((_ is SortExp) (Sol_VarB k!1)), idx = 0, phase = true
+  eq: SortExp = (Sol_VarB k!1)
+  push:
+  decide: t = ((_ is SortInt) (Sol_VarC k!1)), idx = 0, phase = true
+  eq: SortInt = (Sol_VarC k!1)
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarB k!1) SortInt) true (Sol_VarB k!1) SortExp SortInt SortInt
+  pop: 3
+  push:
+  decide: t = ((_ is SortKItem)
+    (Sol_VarA (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  eq: SortKItem = (Sol_VarA k!1)
+  push:
+  decide: t = ((_ is SortInt) (Sol_VarB k!1)), idx = 0, phase = true
+  eq: SortInt = (Sol_VarB k!1)
+  push:
+  decide: t = ((_ is SortInt) (Sol_VarC k!1)), idx = 0, phase = true
+  eq: SortInt = (Sol_VarC k!1)
   final:
   Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarA k!1) SortInt) true (Sol_VarA k!1) SortKItem SortInt SortInt
   pop: 3
   push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarA (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarA k!1)
-  push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  decide: t = ((_ is SortInt) (Sol_VarB k!1)), idx = 0, phase = true
   eq: SortInt = (Sol_VarB k!1)
   push:
-  decide: t = ((_ is SortKItem) (Sol_VarC k!1)), idx = 0, phase = true
-  eq: SortKItem = (Sol_VarC k!1)
-  final:
-  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarC k!1) SortInt) true (Sol_VarC k!1) SortKItem SortInt SortInt
-  pop: 3
+  decide: t = ((_ is SortExp) (Sol_VarA k!1)), idx = 0, phase = true
+  eq: SortExp = (Sol_VarA k!1)
   push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarC (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  decide: t = ((_ is SortInt) (Sol_VarC k!1)), idx = 0, phase = true
   eq: SortInt = (Sol_VarC k!1)
-  push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarB k!1)
-  push:
-  decide: t = ((_ is SortKLabel) (Sol_VarA k!1)), idx = 0, phase = true
-  eq: SortKLabel = (Sol_VarA k!1)
   final:
-  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarA k!1) SortInt) true (Sol_VarA k!1) SortKLabel SortInt SortInt
+  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarA k!1) SortInt) true (Sol_VarA k!1) SortExp SortInt SortInt
   pop: 3
   push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarA (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  decide: t = ((_ is SortInt) (Sol_VarB k!1)), idx = 0, phase = true
+  eq: SortInt = (Sol_VarB k!1)
+  push:
+  decide: t = ((_ is SortInt) (Sol_VarA k!1)), idx = 0, phase = true
   eq: SortInt = (Sol_VarA k!1)
   push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarB k!1)
+  decide: t = ((_ is SortInt) (Sol_VarC k!1)), idx = 0, phase = true
+  pop: 1
   push:
   decide: t = ((_ is SortKLabel) (Sol_VarC k!1)), idx = 0, phase = true
   eq: SortKLabel = (Sol_VarC k!1)
@@ -216,39 +295,33 @@ Test Z3 user propagator API
   Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarC k!1) SortInt) true (Sol_VarC k!1) SortKLabel SortInt SortInt
   pop: 3
   push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarC (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  decide: t = ((_ is SortInt) (Sol_VarB k!1)), idx = 0, phase = true
+  eq: SortInt = (Sol_VarB k!1)
+  push:
+  decide: t = ((_ is SortInt) (Sol_VarA k!1)), idx = 0, phase = true
+  eq: SortInt = (Sol_VarA k!1)
+  eq: SortK = (Sol_VarC k!1)
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarC k!1) SortInt) true (Sol_VarC k!1) SortK SortInt SortInt
+  pop: 2
   eq: SortInt = (Sol_VarC k!1)
   push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
+  decide: t = ((_ is SortInt) (Sol_VarB k!1)), idx = 0, phase = true
+  eq: SortInt = (Sol_VarB k!1)
+  push:
+  decide: t = ((_ is SortKLabel) (Sol_VarA k!1)), idx = 0, phase = true
+  eq: SortKLabel = (Sol_VarA k!1)
+  final:
+  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarA k!1) SortInt) true (Sol_VarA k!1) SortKLabel SortInt SortInt
+  pop: 2
+  push:
+  decide: t = ((_ is SortInt) (Sol_VarB k!1)), idx = 0, phase = true
   eq: SortInt = (Sol_VarB k!1)
   eq: SortK = (Sol_VarA k!1)
   final:
   Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarA k!1) SortInt) true (Sol_VarA k!1) SortK SortInt SortInt
-  pop: 2
+  pop: 1
   eq: SortInt = (Sol_VarA k!1)
-  push:
-  decide: t = ((_ is SortInt)
-    (Sol_VarB (SolVars (Sol_VarA k!1) (Sol_VarB k!1) (Sol_VarC k!1)))), idx = 0, phase = true
-  eq: SortInt = (Sol_VarB k!1)
-  eq: SortK = (Sol_VarC k!1)
-  final:
-  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarC k!1) SortInt) true (Sol_VarC k!1) SortK SortInt SortInt
-  pop: 1
-  eq: SortInt = (Sol_VarC k!1)
-  push:
-  decide: t = ((_ is SortExp) (Sol_VarB k!1)), idx = 0, phase = true
-  eq: SortExp = (Sol_VarB k!1)
-  final:
-  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarB k!1) SortInt) true (Sol_VarB k!1) SortExp SortInt SortInt
-  pop: 1
-  push:
-  decide: t = ((_ is SortKItem) (Sol_VarB k!1)), idx = 0, phase = true
-  eq: SortKItem = (Sol_VarB k!1)
-  final:
-  Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarB k!1) SortInt) true (Sol_VarB k!1) SortKItem SortInt SortInt
-  pop: 1
   push:
   decide: t = ((_ is SortKLabel) (Sol_VarB k!1)), idx = 0, phase = true
   eq: SortKLabel = (Sol_VarB k!1)
@@ -258,6 +331,7 @@ Test Z3 user propagator API
   eq: SortK = (Sol_VarB k!1)
   final:
   Conflict: asserted relation should be included in TC: (<=Sort (Sol_VarB k!1) SortInt) true (Sol_VarB k!1) SortK SortInt SortInt
+  pop: 1
   pop: 1
   true
   
