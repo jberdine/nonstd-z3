@@ -1,8 +1,8 @@
 Test Z3 infrastructure APIs (version, params, stats, errors, symbols)
 
   $ ./test_infrastructure.exe 2>&1 | sed \
-  >   -e 's/Z3 4\.[0-9.]*$/Z3 <version>/' \
-  >   -e 's/^4\.[0-9.]* .*/4.x.x.x <commit> <tag>/' \
+  >   -e 's/Z3 [0-9][0-9.]*$/Z3 <version>/' \
+  >   -e 's/^[0-9]*\.[0-9]*\.[0-9]*\.[0-9]* .*/<version> <commit> <tag>/' \
   >   -e 's/:max-memory   [0-9.]*/:max-memory   <mem>/' \
   >   -e 's/:memory       [0-9.]*/:memory       <mem>/' \
   >   -e 's/:num-allocs   [0-9]*/:num-allocs   <n>/' \
@@ -10,7 +10,7 @@ Test Z3 infrastructure APIs (version, params, stats, errors, symbols)
   >   -e 's/2 max memory: [0-9.]*/2 max memory: <mem>/' \
   >   -e 's/3 memory: [0-9.]*/3 memory: <mem>/' \
   >   -e 's/alloc size: [0-9]*/alloc size: <n>/' \
-  >   -e 's/V "4\.[0-9.]*"/V "<version>"/' \
+  >   -e 's/V "[0-9][0-9.]*"/V "<version>"/' \
   >   -e 's/P 0x[0-9a-f]*/P <ptr>/'
   WARNING: unknown parameter 'nonexistent'
   Legal parameters are:
@@ -30,6 +30,7 @@ Test Z3 infrastructure APIs (version, params, stats, errors, symbols)
     rlimit (unsigned int) (default: 0)
     smtlib2_compliant (bool) (default: false)
     stats (bool) (default: false)
+    suppress_platform_verbose (bool) (default: false)
     timeout (unsigned int) (default: 4294967295)
     trace (bool) (default: false)
     trace_file_name (string) (default: z3.log)
@@ -43,7 +44,7 @@ Test Z3 infrastructure APIs (version, params, stats, errors, symbols)
   === version ===
   
   Z3 <version>
-  4.x.x.x <commit> <tag>
+  <version> <commit> <tag>
   
   === global params ===
   
@@ -75,7 +76,7 @@ Test Z3 infrastructure APIs (version, params, stats, errors, symbols)
   R
   P <ptr>
   U 3
-  C 410
+  C 436
   M "caught error"
   
   
@@ -127,10 +128,10 @@ Test Z3 infrastructure APIs (version, params, stats, errors, symbols)
   
   === params and param_descrs ===
   
-  (proof, smtlib2_compliant, memory_max_alloc_count, memory_high_watermark_mb, timeout, dump_models, model_validate, model, debug_ref_count, encoding, trace, verbose, memory_high_watermark, warning, ctrl_c, trace_file_name, memory_max_size, well_sorted_check, rlimit, unsat_core, dot_proof_file, type_check, auto_config, stats)
+  (proof, smtlib2_compliant, memory_high_watermark_mb, stats, timeout, dump_models, model_validate, model, debug_ref_count, verbose, warning, memory_max_size, memory_high_watermark, encoding, suppress_platform_verbose, trace, ctrl_c, trace_file_name, well_sorted_check, rlimit, unsat_core, dot_proof_file, type_check, auto_config, memory_max_alloc_count)
   bool
   uint
-  24 (params proof true memory_high_watermark_mb 4294967295 memory_max_alloc_count 4294967295 memory_max_size 0 double_param 3.14 symbol_param symbol_value)
+  25 (params proof true memory_high_watermark_mb 4294967295 memory_max_alloc_count 4294967295 memory_max_size 0 double_param 3.14 symbol_param symbol_value)
   proof proof generation, it must be enabled when the Z3 context is created
   
   === smtlib parser ===

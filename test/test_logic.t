@@ -53,12 +53,12 @@ Test Z3 logic APIs (relations, pseudo-boolean, quantifiers, simplifier, modifier
     
   (declare-fun h (free) free): recursive (declare-fun h (Int 0) (free) free)
   (declare-fun h (free) free): recursive (declare-fun h (Int 0) (free) free)
-  2147483776
+  2147483790
   true
   5 5
-  729963184 729963184
+  3047315166 3047315166
   false
-  2147483779 2147483780
+  2147483793 2147483794
   #7 := (f k)
   #8 := (g k #7)
   #13 := (g #8 #8)

@@ -146,6 +146,9 @@ let decl_kind_to_string dk =
   | OP_IS_INT -> "is_int"
   | OP_POWER -> "power"
   | OP_ABS -> "abs"
+  | OP_COMPLEX -> "complex"
+  | OP_REAL_PART -> "real_part"
+  | OP_IMAG_PART -> "imag_part"
   | OP_STORE -> "store"
   | OP_SELECT -> "select"
   | OP_CONST_ARRAY -> "const_array"
@@ -219,6 +222,7 @@ let decl_kind_to_string dk =
   | OP_BSREM_I -> "bsrem_i"
   | OP_BUREM_I -> "burem_i"
   | OP_BSMOD_I -> "bsmod_i"
+  | OP_MKBV -> "mkbv"
   | OP_PR_UNDEF -> "pr_undef"
   | OP_PR_TRUE -> "pr_true"
   | OP_PR_ASSERTED -> "pr_asserted"
@@ -261,6 +265,8 @@ let decl_kind_to_string dk =
   | OP_PR_MODUS_PONENS_OEQ -> "pr_modus_ponens_oeq"
   | OP_PR_TH_LEMMA -> "pr_th_lemma"
   | OP_PR_HYPER_RESOLVE -> "pr_hyper_resolve"
+  | OP_PR_TH_ASSUMPTION_ADD -> "pr_th_assumption_add"
+  | OP_PR_TH_LEMMA_ADD -> "pr_th_lemma_add"
   | OP_RA_STORE -> "ra_store"
   | OP_RA_EMPTY -> "ra_empty"
   | OP_RA_IS_EMPTY -> "ra_is_empty"
@@ -298,6 +304,7 @@ let decl_kind_to_string dk =
   | OP_SEQ_MAPI -> "seq_mapi"
   | OP_SEQ_FOLDL -> "seq_foldl"
   | OP_SEQ_FOLDLI -> "seq_foldli"
+  | OP_SEQ_POWER -> "seq_power"
   | OP_STR_TO_INT -> "str_to_int"
   | OP_INT_TO_STR -> "int_to_str"
   | OP_UBV_TO_STR -> "ubv_to_str"
@@ -391,9 +398,27 @@ let decl_kind_to_string dk =
   | OP_FPA_TO_IEEE_BV -> "fpa_to_ieee_bv"
   | OP_FPA_BVWRAP -> "fpa_bvwrap"
   | OP_FPA_BV2RM -> "fpa_bv2rm"
+  | OP_FINITE_SET_EMPTY -> "finite_set_empty"
+  | OP_FINITE_SET_SINGLETON -> "finite_set_singleton"
+  | OP_FINITE_SET_UNION -> "finite_set_union"
+  | OP_FINITE_SET_INTERSECT -> "finite_set_intersect"
+  | OP_FINITE_SET_DIFFERENCE -> "finite_set_difference"
+  | OP_FINITE_SET_IN -> "finite_set_in"
+  | OP_FINITE_SET_SIZE -> "finite_set_size"
+  | OP_FINITE_SET_SUBSET -> "finite_set_subset"
+  | OP_FINITE_SET_MAP -> "finite_set_map"
+  | OP_FINITE_SET_FILTER -> "finite_set_filter"
+  | OP_FINITE_SET_RANGE -> "finite_set_range"
+  | OP_FINITE_SET_EXT -> "finite_set_ext"
+  | OP_FINITE_SET_MAP_INVERSE -> "finite_set_map_inverse"
   | OP_INTERNAL -> "internal"
   | OP_RECURSIVE -> "recursive"
   | OP_UNINTERPRETED -> "uninterpreted"
+  | OP_FF_NUM -> "ff_num"
+  | OP_FF_ADD -> "ff_add"
+  | OP_FF_MUL -> "ff_mul"
+  | OP_FF_NEG -> "ff_neg"
+  | OP_FF_BITSUM -> "ff_bitsum"
 
 type decl_param_view =
   | Int of int
@@ -483,6 +508,8 @@ type sort_view =
   | Datatype of constructor_view array
   | Relation of Z3.sort array
   | Finite_domain of {name: Z3.symbol; size: int64}
+  | Finite_field of {size: string}
+  | Complex
   | Floating_point of {exponent: int; significant: int}
   | Rounding_mode
   | Seq of {basis: Z3.sort}
@@ -542,6 +569,9 @@ let sort_view srt =
       Finite_domain
         { name= Z3.get_sort_name ctx srt
         ; size= snd (Z3.get_finite_domain_sort_size ctx srt) }
+  | FINITE_FIELD_SORT ->
+      Finite_field {size= Z3.get_finite_field_sort_size ctx srt}
+  | COMPLEX_SORT -> Complex
   | FLOATING_POINT_SORT ->
       Floating_point
         { exponent= Z3.fpa_get_ebits ctx srt
@@ -584,6 +614,8 @@ let rec pp_sort ppf srt =
       fprintf ppf "@[<hv 1>(%a)@]" (Array.pp "@ " pp_sort) cols
   | Finite_domain {name; size} ->
       fprintf ppf "(%a %Li)" (pp_symbol ctx) name size
+  | Finite_field {size} -> fprintf ppf "(FiniteField %s)" size
+  | Complex -> fprintf ppf "Complex"
   | Floating_point {exponent; significant} ->
       fprintf ppf "(FloatingPoint %i %i)" exponent significant
   | Rounding_mode -> fprintf ppf "RoundingMode"
@@ -612,6 +644,9 @@ let is_fpa_fp ctx ast =
   Z3.is_app ctx ast
   && Z3.get_decl_kind ctx (Z3.get_app_decl ctx (Z3.to_app ctx ast))
      = OP_FPA_FP
+
+let is_complex ctx ast =
+  Z3.get_sort_kind ctx (Z3.get_sort ctx ast) = COMPLEX_SORT
 
 let is_rational ctx ast =
   match Z3.get_sort_kind ctx (Z3.get_sort ctx ast) with
@@ -658,7 +693,7 @@ let print_ast ast =
       ( match Z3.get_numeral_rational_int64 ctx ast with
       | true, num, den -> printf " rational int64: %Li/%Li" num den
       | false, _, _ -> printf " rational int64: -" ) ;
-      if not (is_fpa_fp ctx ast) then (
+      if not (is_fpa_fp ctx ast || is_complex ctx ast) then (
         if is_rational ctx ast then (
           printf " double: %f" (Z3.get_numeral_double ctx ast) ;
           printf " numerator: %s"

@@ -196,6 +196,18 @@ Test Z3 sequence APIs (sets, sequences, regex, chars, strings)
     (declare-fun seq.last_indexof () (Seq Seq) Int)
     ((seq.unit 20), (seq.unit 10))
     
+  (seq.power (seq.unit 10) 3)
+    (Seq Int) (Seq Int) (Seq Int)
+    true true 3 false false true
+    (declare-fun seq.power ((Seq Int) Int) (Seq Int)): seq_power
+    (declare-fun seq.power () (Seq Int) Seq) ((seq.unit 10), 3)
+    
+  3
+    Int Int Int
+    true true 1 true false true
+    ast: 3 int: 3 uint: 3 int64: 3 uint64: 3 rational int64: 3/1 double: 3.000000 numerator: 3 denominator: 1 binary: 11 string: 3 decimal: 3
+    (declare-fun Int () Int): anum (declare-fun Int (Rational 3 Int 1) () Int)
+    
   (seq.map (lambda ((v!0 Int)) (* 2 v!0)) (seq.unit 10))
     (Seq Int) (Seq Int) (Seq Int)
     true false 4 false false true
