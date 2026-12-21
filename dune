@@ -51,14 +51,14 @@
 
 (rule
  (alias api-coverage)
- (deps z3.mli (glob_files test/test_*.ml))
+ (deps z3.mli (glob_files test/*.ml))
  (action
   (bash
-   "patdiff -no-semantic-cleanup \
+   "{ patdiff -no-semantic-cleanup \
       <(grep '\\(external\\|val\\) ' %{dep:z3.mli} \
         | sed -e 's/external \\([^ ]*\\) :.*/Z3.\\1/g' \
         | sed -e 's/val \\([^ ]*\\) :.*/Z3.\\1/g' \
         | sort -u) \
       <(grep -h -o -e 'Z3\\.\\([a-z][0-9A-Za-z_]*\\)' test/*.ml \
-        | sort -u) \
+        | sort -u) || [ $? = 1 ]; } \
     | { ! grep '\\-|'; }")))
