@@ -2367,7 +2367,9 @@ exception Fatal of string
 |});
 
 quote(ml,{|
-let () = Callback.register_exception "Z3.Fatal" (Fatal "")
+let () =
+  (Callback.register_exception [@alert "-unsafe_multidomain"])
+    "Z3.Fatal" (Fatal "")
 |});
 
 quote(c,{|

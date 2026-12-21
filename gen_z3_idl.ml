@@ -811,7 +811,9 @@ exception Fatal of string
 |ml} ;
 quote ML
   {ml|
-let () = Callback.register_exception "Z3.Fatal" (Fatal "")
+let () =
+  (Callback.register_exception [@alert "-unsafe_multidomain"])
+    "Z3.Fatal" (Fatal "")
 |ml} ;
 quote C
   {c|

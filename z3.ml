@@ -2653,7 +2653,9 @@ exception Fatal of string
   [@warn_on_literal_pattern]
 
 
-let () = Callback.register_exception "Z3.Fatal" (Fatal "")
+let () =
+  (Callback.register_exception [@alert "-unsafe_multidomain"])
+    "Z3.Fatal" (Fatal "")
 
 external mk_context_rc : config -> context
 	= "camlidl_z3_Z3_mk_context_rc"
