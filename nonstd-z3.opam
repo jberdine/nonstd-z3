@@ -18,6 +18,7 @@ depends: [
 ]
 pin-depends: [
   ["camlidl.dev" "git+https://github.com/jberdine/camlidl.git"]
+  ["conf-z3.dev" "git+https://github.com/jberdine/conf-z3.git"]
 ]
 build: [
   ["sh" "-c" "
