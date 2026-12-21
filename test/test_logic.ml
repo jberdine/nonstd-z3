@@ -142,6 +142,8 @@ let () =
   let b = Z3.mk_gt ctx v (Z3.mk_int ctx 0 i) in
   let v' = Z3.to_app ctx v in
   printf "%s@\n" (Z3.ast_to_string ctx (Z3.app_to_ast ctx v')) ;
+  let fv = Z3.mk_app ctx f [|v|] in
+  let p = Z3.mk_pattern ctx [|fv|] in
   print_ast (Z3.mk_forall_const ctx 0 [|v'|] [|p|] b) ;
   print_ast (Z3.mk_exists_const ctx 0 [|v'|] [|p|] b) ;
   print_ast (Z3.mk_quantifier_const ctx true 0 [|v'|] [|p|] b) ;
